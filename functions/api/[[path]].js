@@ -1,4 +1,4 @@
-import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../../core.js';
+import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../_lib/core.js';
 const body=async r=>{try{return await r.json()}catch{return {}}};
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
