@@ -1,12 +1,12 @@
 import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../../core.js';
 const body=async r=>{try{return await r.json()}catch{return {}}};
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
-const validEmail=x=>typeof x==='string'&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(x);
+const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12;
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
  if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!sameOrigin(request))return fail('طلب غير مسموح.',403);
- const url=new URL(request.url),parts=url.pathname.replace(/^\\/api\\/?/,'').split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
+ const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
  try {
   if(route==='status'&&method==='GET'){const x=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first();return json({initialized:x.n>0})}
   if(route==='setup'&&method==='POST'){const b=await body(request);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);const p=await hashPassword(b.password),uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
