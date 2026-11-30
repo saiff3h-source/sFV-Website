@@ -1,12 +1,20 @@
 import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../_lib/core.js';
-const body=async r=>{try{return await r.json()}catch{return {}}};
+const body=async r=>{try{const raw=await r.text();if(new TextEncoder().encode(raw).length>65536)return {};return JSON.parse(raw)}catch{return {}}};
+const rateBlocked=async(env,key,max,windowMs)=>{const row=await env.DB.prepare('SELECT count,window_started FROM security_rate_limits WHERE rate_key=?').bind(key).first();return !!row&&Date.now()-Number(row.window_started)<windowMs&&Number(row.count)>=max};
+const rateFailure=async(env,key,max,windowMs)=>{const now=Date.now();await env.DB.prepare('INSERT INTO security_rate_limits(rate_key,count,window_started) VALUES(?,1,?) ON CONFLICT(rate_key) DO UPDATE SET count=CASE WHEN ?-window_started>=? THEN 1 ELSE count+1 END,window_started=CASE WHEN ?-window_started>=? THEN ? ELSE window_started END').bind(key,now,now,windowMs,now,windowMs,now).run()};
+const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits WHERE rate_key=?').bind(key).run();
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
- if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!sameOrigin(request))return fail('طلب غير مسموح.',403);
+ if(!['GET','HEAD','OPTIONS'].includes(request.method)){
+  if(!sameOrigin(request)||request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('طلب غير مسموح.',403);
+  if(!/^application\\/json(?:\\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail('نوع محتوى الطلب غير مسموح.',415);
+  if(Number(request.headers.get('Content-Length')||0)>65536)return fail('حجم الطلب أكبر من المسموح.',413);
+ }
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
@@ -21,10 +29,22 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
  try {
   if(route==='status'&&method==='GET'){const x=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first();return json({initialized:x.n>0})}
-  if(route==='setup'&&method==='POST'){await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_single_owner ON users(role) WHERE role='owner'").run();const b=await body(request);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);let p;try{p=await hashPassword(b.password)}catch(e){console.error('SFV owner password hashing failed:',e?.stack||e);return fail('تعذر تجهيز كلمة المرور على الخادم. رمز التشخيص: '+(e?.name||'unknown')+'.',500)}const uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
-  if(route==='login'&&method==='POST'){const b=await body(request);if(!validEmail(b.email)||typeof b.password!=='string')return fail('بيانات الدخول غير صحيحة.',401);const u=await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(b.email.toLowerCase()).first();if(!u||!u.active||await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(u.id).first()||!await checkPassword(b.password,u.password_salt,u.password_hash))return fail('بيانات الدخول غير صحيحة.',401);return await issueSession(env,u.id,'تسجيل الدخول')}
+  if(route==='setup'&&method==='POST'){const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('setup:'+ip);if(await rateBlocked(env,key,3,60*60*1000))return fail('تم إيقاف محاولات الإعداد مؤقتاً. حاول بعد ساعة.',429);await rateFailure(env,key,3,60*60*1000);await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_single_owner ON users(role) WHERE role='owner'").run();const b=await body(request);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);let p;try{p=await hashPassword(b.password)}catch(e){console.error('SFV owner password hashing failed:',e?.stack||e);return fail('تعذر تجهيز كلمة المرور على الخادم. رمز التشخيص: '+(e?.name||'unknown')+'.',500)}const uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
+  if(route==='login'&&method==='POST'){
+   const b=await body(request),ip=request.headers.get('CF-Connecting-IP')||'unknown',email=typeof b.email==='string'?b.email.trim().toLowerCase().slice(0,160):'',comboKey=await digest('login:'+ip+':'+email),ipKey=await digest('login-ip:'+ip),windowMs=15*60*1000;
+   if(await rateBlocked(env,comboKey,5,windowMs)||await rateBlocked(env,ipKey,25,windowMs))return fail('محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.',429);
+   const valid=validEmail(email)&&typeof b.password==='string'&&b.password.length<=128;
+   const u=valid?await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first():null;
+   const passwordMatch=await checkPassword(typeof b.password==='string'?b.password:'',u?.password_salt||'00000000000000000000000000000000',u?.password_hash||'0'.repeat(64));
+   const disabled=u?(!u.active||!!(await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(u.id).first())):true;
+   if(!u||disabled||!passwordMatch){await rateFailure(env,comboKey,5,windowMs);await rateFailure(env,ipKey,25,windowMs);return fail('بيانات الدخول غير صحيحة.',401)}
+   await rateClear(env,comboKey);return await issueSession(env,u.id,'تسجيل الدخول')
+  }
   if(route==='logout'&&method==='POST'){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(token){const d=await digest(token);await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(d).run()}return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':cookie('',0),'cache-control':'no-store'}})}
   if(route==='orders'&&method==='POST'){
+   const ip=request.headers.get('CF-Connecting-IP')||'unknown',orderKey=await digest('orders:'+ip);
+   if(await rateBlocked(env,orderKey,5,10*60*1000))return fail('تم تجاوز عدد الطلبات المسموح مؤقتاً. حاول لاحقاً.',429);
+   await rateFailure(env,orderKey,5,10*60*1000);
    const b=await body(request),catalog={start:{name:'باقة الانطلاقة',price:149},boost:{name:'باقة التعزيز',price:299},pro:{name:'الباقة الاحترافية',price:599}};
    if(typeof b.name!=='string'||!b.name.trim()||b.name.length>70||typeof b.phone!=='string'||b.phone.trim().length<5||b.phone.length>25)return fail('أدخل الاسم ورقم تواصل صحيحاً.');
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>10)return fail('السلة فارغة أو غير صحيحة.');
