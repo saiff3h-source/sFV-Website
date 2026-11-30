@@ -18,6 +18,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,actor_id TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_payments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,month TEXT NOT NULL,amount REAL NOT NULL,paid_at TEXT NOT NULL,note TEXT)').run();
@@ -66,6 +67,17 @@ export async function onRequest({request,env}) {
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
+  if(route==='notifications'&&method==='GET'){
+   if(u.role!=='manager')return fail('الإشعارات متاحة لمدير القسم فقط.',403);
+   const rows=await env.DB.prepare('SELECT n.id,n.message,n.created_at,n.read_at,a.name actor_name FROM notifications n JOIN users a ON a.id=n.actor_id WHERE n.recipient_id=? ORDER BY n.created_at DESC LIMIT 50').bind(u.id).all();
+   const unread=await env.DB.prepare('SELECT COUNT(*) n FROM notifications WHERE recipient_id=? AND read_at IS NULL').bind(u.id).first();
+   return json({notifications:rows.results,unread_count:unread.n||0});
+  }
+  if(route==='notifications'&&sub==='read'&&method==='POST'){
+   if(u.role!=='manager')return fail('الإشعارات متاحة لمدير القسم فقط.',403);
+   await env.DB.prepare('UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL').bind(new Date().toISOString(),u.id).run();
+   return json({ok:true});
+  }
 
   if(route==='rooms'&&method==='GET'){
    const rows=await env.DB.prepare('SELECT r.id,r.name,r.created_at,r.created_by,(SELECT COUNT(*) FROM chat_room_members m WHERE m.room_id=r.id) member_count,(SELECT COUNT(*) FROM chat_messages x WHERE x.room_id=r.id) message_count FROM chat_rooms r JOIN chat_room_members m ON m.room_id=r.id WHERE m.user_id=? ORDER BY r.created_at DESC').bind(u.id).all();
