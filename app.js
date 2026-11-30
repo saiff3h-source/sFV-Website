@@ -136,6 +136,5 @@ async function loadReports(){if(!['owner','deputy'].includes(me?.role))return;tr
 async function loadAudit(){if(!['owner','deputy'].includes(me?.role))return;try{const r=await api('audit');$('auditList').innerHTML=r.records.map(x=>'<div class="task"><b>'+esc(x.user_name||'النظام')+' — '+roleName(x.user_role||'')+'</b><p>'+esc(x.message)+'</p><small>'+esc(formatDate(x.created_at))+'</small></div>').join('')||'<p class="muted">لا توجد عمليات.</p>'}catch(e){$('auditList').textContent=e.message}}
 
 async function logout(){try{await api('logout',{method:'POST'})}finally{location.reload()}}
-function bindAuthButton(){const button=$('authBtn');if(button&&!button.dataset.bound){button.dataset.bound='1';button.addEventListener('click',event=>{event.preventDefault();authenticate()});}}
-if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',bindAuthButton,{once:true});}else{bindAuthButton();}
+document.addEventListener('DOMContentLoaded',()=>{const button=$('authBtn');if(button)button.addEventListener('click',event=>{event.preventDefault();authenticate()});});
 init();
