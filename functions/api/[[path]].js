@@ -28,6 +28,8 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,invoice_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT,description TEXT NOT NULL,amount REAL NOT NULL,status TEXT NOT NULL DEFAULT \'غير مدفوعة\',created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_memberships(phone TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_email_memberships(email TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)').run();
+  const orderColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();if(!orderColumns.results.some(c=>c.name==='customer_email'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',writeKey=await digest('api-write:'+ip),windowMs=5*60*1000;
@@ -54,10 +56,10 @@ export async function onRequest({request,env}) {
    if(await rateBlocked(env,orderKey,5,10*60*1000))return fail('تم تجاوز عدد الطلبات المسموح مؤقتاً. حاول لاحقاً.',429);
    await rateFailure(env,orderKey,5,10*60*1000);
    const b=await body(request),catalog={start:{name:'باقة الانطلاقة',price:149},boost:{name:'باقة التعزيز',price:299},pro:{name:'الباقة الاحترافية',price:599}};
-   if(typeof b.name!=='string'||!b.name.trim()||b.name.length>70||typeof b.phone!=='string'||b.phone.trim().length<5||b.phone.length>25)return fail('أدخل الاسم ورقم تواصل صحيحاً.');
+   if(typeof b.name!=='string'||!b.name.trim()||b.name.length>70||typeof b.phone!=='string'||b.phone.trim().length<5||b.phone.length>25)return fail('أدخل الاسم ورقم تواصل صحيحاً.');if(b.email!==undefined&&b.email!==''&&!validEmail(String(b.email).trim()))return fail('أدخل بريداً إلكترونياً صحيحاً.');
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>10)return fail('السلة فارغة أو غير صحيحة.');
    const items=[];let total=0;for(const item of b.items){const p=catalog[item.id],q=Number(item.quantity);if(!p||!Number.isInteger(q)||q<1||q>20)return fail('توجد باقة أو كمية غير صحيحة.');items.push({id:item.id,name:p.name,price:p.price,quantity:q});total+=p.price*q}
-   const oid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?, ?,?)').bind(oid,b.name.trim(),b.phone.trim(),JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
+   const oid=id(),now=new Date().toISOString(),email=String(b.email||'').trim().toLowerCase();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,customer_email,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(oid,b.name.trim(),b.phone.trim(),email||null,JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
@@ -209,8 +211,8 @@ export async function onRequest({request,env}) {
   }
   if(route==='customers'&&!sub&&method==='GET'){
     if(u.role!=='owner')return fail('عرض العملاء متاح لرئيس التنفيذ فقط.',403);
-    const rows=await env.DB.prepare('SELECT o.customer_phone phone,MAX(o.customer_name) customer_name,COALESCE(c.is_premium,0) is_premium,COALESCE(c.updated_at,MAX(o.created_at)) updated_at,COUNT(o.id) order_count,MAX(o.created_at) last_order FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone GROUP BY o.customer_phone,c.is_premium,c.updated_at ORDER BY MAX(o.created_at) DESC LIMIT 1000').all();
-    return json({customers:rows.results});
+    const rows=await env.DB.prepare('SELECT o.customer_phone phone,MAX(o.customer_email) email,MAX(o.customer_name) customer_name,CASE WHEN COALESCE(c.is_premium,0)=1 OR COALESCE(e.is_premium,0)=1 THEN 1 ELSE 0 END is_premium,COALESCE(e.updated_at,c.updated_at,MAX(o.created_at)) updated_at,COUNT(o.id) order_count,MAX(o.created_at) last_order FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone LEFT JOIN customer_email_memberships e ON lower(trim(o.customer_email))=e.email GROUP BY o.customer_phone,c.is_premium,c.updated_at,e.is_premium,e.updated_at ORDER BY MAX(o.created_at) DESC LIMIT 1000').all();const emailVips=await env.DB.prepare('SELECT email,customer_name,is_premium,updated_at FROM customer_email_memberships ORDER BY updated_at DESC LIMIT 1000').all();
+    return json({customers:rows.results,email_vips:emailVips.results});
    }
    if(route==='customers'&&sub==='premium'&&method==='POST'){
    if(u.role!=='owner')return fail('تحويل العملاء إلى مميزين متاح لرئيس التنفيذ فقط.',403);
@@ -221,9 +223,16 @@ export async function onRequest({request,env}) {
    await log(env,u.id,(b.premium?'ترقية العميل إلى مميز: ':'إلغاء تمييز العميل: ')+name);
    return json({ok:true,is_premium:b.premium});
   }
+  if(route==='customers'&&sub==='email-premium'&&method==='POST'){
+   if(u.role!=='owner')return fail('إدارة العملاء المميزين متاحة لرئيس التنفيذ فقط.',403);
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),name=String(b.name||'').trim(),premium=b.premium;
+   if(!validEmail(email)||!name||name.length>100||typeof premium!=='boolean')return fail('أدخل اسم العميل وبريده الإلكتروني الصحيح.');
+   const now=new Date().toISOString();await env.DB.prepare('INSERT INTO customer_email_memberships(email,customer_name,is_premium,updated_at) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET customer_name=excluded.customer_name,is_premium=excluded.is_premium,updated_at=excluded.updated_at').bind(email,name,premium?1:0,now).run();
+   await log(env,u.id,(premium?'إضافة عميل VIP بالبريد: ':'إلغاء VIP بالبريد: ')+email);return json({ok:true,is_premium:premium});
+  }
   if(route==='orders'&&method==='GET'){
    if(u.role!=='owner')return fail('عرض جميع الطلبات متاح لرئيس التنفيذ فقط.',403);
-   const rows=await env.DB.prepare('SELECT o.*,COALESCE(c.is_premium,0) is_premium FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone ORDER BY o.created_at DESC LIMIT 500').all();return json({orders:rows.results})
+   const rows=await env.DB.prepare('SELECT o.*,CASE WHEN COALESCE(c.is_premium,0)=1 OR COALESCE(e.is_premium,0)=1 THEN 1 ELSE 0 END is_premium FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone LEFT JOIN customer_email_memberships e ON lower(trim(o.customer_email))=e.email ORDER BY o.created_at DESC LIMIT 500').all();return json({orders:rows.results})
   }
   if(route==='orders'&&sub&&method==='PATCH'){
    if(u.role!=='owner')return fail('تعديل الطلبات متاح لرئيس التنفيذ فقط.',403);
