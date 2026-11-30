@@ -61,7 +61,7 @@ export async function onRequest({request,env}) {
    const b=await body(request);if(!passwordOK(b.password))return fail('كلمة المرور الجديدة يجب أن تكون 12 خانة على الأقل.');
    const current=await env.DB.prepare('SELECT password_salt,password_hash FROM users WHERE id=?').bind(u.id).first();
    if(!await checkPassword(String(b.current||''),current.password_salt,current.password_hash))return fail('كلمة المرور الحالية غير صحيحة.',403);
-   const p=await hashPassword(b.password);await env.DB.prepare('UPDATE users SET password_salt=?,password_hash=? WHERE id=?').bind(p.salt,p.hash,u.id).run();await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie: sfv_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0','cache-control':'no-store'}})
+   const p=await hashPassword(b.password);await env.DB.prepare('UPDATE users SET password_salt=?,password_hash=? WHERE id=?').bind(p.salt,p.hash,u.id).run();await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(u.id).run();return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':'sfv_session=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0','cache-control':'no-store'}})
   }
   if(route==='staff'&&sub&&parts[2]==='reset-password'&&method==='POST'){
    if(u.role!=='owner')return fail('إعادة تعيين كلمات المرور متاحة لرئيس التنفيذ فقط.',403);
