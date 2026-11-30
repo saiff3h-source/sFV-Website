@@ -12,7 +12,50 @@ function moneySAR(n){return new Intl.NumberFormat('ar-SA',{style:'currency',curr
 async function init(){try{const s=await api('status');if(!s.initialized){$('authTitle').textContent='إنشاء حساب رئيس التنفيذ';$('authIntro').textContent='أنشئ الحساب الرئيسي الآن. لا يمكن إنشاء حساب رئيس تنفيذ آخر من شاشة الإعداد.';$('setupHint').classList.remove('hidden');$('nameWrap').classList.remove('hidden');$('authBtn').textContent='إنشاء الحساب الرئيسي';window.firstSetup=true}else{window.firstSetup=false;const m=await api('me');if(m.user){me=m.user;await loadApp()}}}catch(e){msg(e.message,true)}}
 async function authenticate(){const button=$('authBtn');if(button){button.disabled=true;button.textContent='جارٍ التحقق…'}try{const email=$('email').value.trim(),password=$('password').value;if(!email||!password)throw Error('أدخل البريد الإلكتروني وكلمة المرور.');const payload={email,password};if(window.firstSetup){payload.name=$('ownerName').value.trim();await api('setup',{method:'POST',body:JSON.stringify(payload)});msg('تم إنشاء الحساب. جارٍ فتح اللوحة.')}else{await api('login',{method:'POST',body:JSON.stringify(payload)})}const m=await api('me');if(!m.user)throw Error('تم الاتصال لكن تعذر قراءة الحساب. حاول تحديث الصفحة.');me=m.user;await loadApp()}catch(e){msg(e.message||'تعذر تسجيل الدخول. تحقق من اتصال الإنترنت ثم حاول مجدداً.',true)}finally{if(button){button.disabled=false;button.textContent=window.firstSetup?'إنشاء الحساب الرئيسي':'دخول'}}}
 async function loadApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.name+' · '+roleName(me.role);$('welcome').textContent='مرحباً، '+me.name;$('roleLine').textContent='الدور: '+roleName(me.role)+' | القسم: '+(me.department_name||'كل الأقسام');await refresh()}
-function showTab(id,b){['home','staff','tasks','departments','orders','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit'].forEach(x=>{const el=$(x);if(el)el.classList.toggle('hidden',x!==id)});document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');if(id==='orders'&&me?.role==='owner')loadOrders();if(id==='customers'&&me?.role==='owner')loadCustomers();if(id==='attendance')loadAttendance();if(id==='leaves')loadLeaves();if(id==='finance'&&me?.role==='owner')loadFinance();if(id==='files')loadEmployeeFiles();if(id==='invoices'&&me?.role==='owner')loadInvoices();if(id==='reports'&&['owner','deputy'].includes(me?.role))loadReports();if(id==='audit'&&['owner','deputy'].includes(me?.role))loadAudit()}
+
+let activeChatRoom=null;
+async function loadRooms(){
+ try{
+  const r=await api('rooms');
+  $('roomsList').innerHTML=r.rooms.map(x=>'<button type="button" class="task" style="width:100%;text-align:right;margin-bottom:8px" onclick="openChatRoom(\''+esc(x.id)+'\',\''+esc(x.name).replace(/'/g,'&#39;')+'\')"><b>'+esc(x.name)+'</b><span class="muted"> · '+Number(x.member_count)+' أعضاء · '+Number(x.message_count)+' رسالة</span></button>').join('')||'<p class="muted">لم تتم دعوتك إلى أي قاعة بعد.</p>';
+  $('roomCreate').classList.toggle('hidden',me?.role!=='owner');
+  if(me?.role==='owner'){
+   const staff=(data.staff||[]).filter(x=>x.id!==me.id&&x.active&&!x.terminated_at&&['deputy','manager','employee'].includes(x.role));
+   $('roomInviteList').innerHTML=staff.map(x=>'<label class="task" style="display:block;margin:5px 0"><input type="checkbox" class="room-invite" value="'+esc(x.id)+'"> '+esc(x.name)+' — '+esc(roleName(x.role))+'</label>').join('')||'<p class="muted">لا يوجد موظفون نشطون لدعوتهم.</p>';
+  }
+ }catch(e){$('roomsList').textContent=e.message}
+}
+async function createChatRoom(){
+ if(me?.role!=='owner')return;
+ const name=$('roomName').value.trim(),member_ids=[...document.querySelectorAll('.room-invite:checked')].map(x=>x.value);
+ if(!name)return alert('اكتب اسم القاعة.');
+ if(!member_ids.length&&!confirm('لم تختر أعضاء. إنشاء قاعة لك وحدك؟'))return;
+ try{await api('rooms',{method:'POST',body:JSON.stringify({name,member_ids})});$('roomName').value='';document.querySelectorAll('.room-invite').forEach(x=>x.checked=false);await loadRooms();alert('تم إنشاء القاعة وإضافة المدعوين.')}catch(e){alert(e.message)}
+}
+async function openChatRoom(id,name){
+ activeChatRoom=id;$('chatPanel').classList.remove('hidden');$('chatRoomTitle').textContent=name;$('chatMessages').innerHTML='<p class="muted">جارٍ تحميل المحادثة…</p>';await loadChatMessages();$('chatPanel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function loadChatMessages(){
+ if(!activeChatRoom)return;
+ try{const r=await api('rooms/'+activeChatRoom+'/messages');$('chatMessages').innerHTML=r.messages.map(m=>'<div class="task" style="margin:8px 0"><b>'+esc(m.user_name)+'</b><small class="muted"> · '+esc(formatDate(m.created_at))+'</small>'+(m.message_text?'<p style="white-space:pre-wrap">'+esc(m.message_text)+'</p>':'')+(m.image_data?'<img src="'+esc(m.image_data)+'" alt="صورة مرسلة في القاعة" style="display:block;max-width:100%;max-height:360px;object-fit:contain;border-radius:10px;margin-top:8px">':'')+'</div>').join('')||'<p class="muted">لا توجد رسائل بعد. ابدأ المحادثة.</p>'}catch(e){$('chatMessages').textContent=e.message}
+}
+async function compressChatImage(file){
+ if(!file||!file.type.startsWith('image/'))throw Error('اختر ملف صورة صالحاً.');
+ if(file.size>8*1024*1024)throw Error('حجم الصورة الأصلية كبير جداً. اختر صورة أقل من 8 ميجابايت.');
+ const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('تعذر قراءة الصورة.'));reader.readAsDataURL(file)});
+ const img=await new Promise((resolve,reject)=>{const el=new Image();el.onload=()=>resolve(el);el.onerror=()=>reject(Error('تعذر فتح الصورة.'));el.src=data});
+ const scale=Math.min(1,1200/Math.max(img.width,img.height)),canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(img.width*scale));canvas.height=Math.max(1,Math.round(img.height*scale));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);
+ let quality=.72,out=canvas.toDataURL('image/jpeg',quality);while(out.length>680000&&quality>.35){quality-=.1;out=canvas.toDataURL('image/jpeg',quality)}
+ if(out.length>700000)throw Error('تعذر ضغط الصورة إلى الحجم المسموح. اختر صورة أصغر.');return out;
+}
+async function sendChatMessage(){
+ if(!activeChatRoom)return alert('افتح قاعة أولاً.');
+ const text=$('chatMessageText').value.trim(),file=$('chatImageFile').files[0],button=$('chatSendBtn');if(!text&&!file)return alert('اكتب رسالة أو اختر صورة.');
+ button.disabled=true;button.textContent='جارٍ الإرسال…';
+ try{let image_data='';if(file)image_data=await compressChatImage(file);await api('rooms/'+activeChatRoom+'/messages',{method:'POST',body:JSON.stringify({message:text,image_data})});$('chatMessageText').value='';$('chatImageFile').value='';await loadChatMessages()}catch(e){alert(e.message)}finally{button.disabled=false;button.textContent='إرسال'}
+}
+
+function showTab(id,b){['home','staff','tasks','departments','rooms','orders','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit'].forEach(x=>{const el=$(x);if(el)el.classList.toggle('hidden',x!==id)});document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');if(id==='rooms')loadRooms();if(id==='orders'&&me?.role==='owner')loadOrders();if(id==='customers'&&me?.role==='owner')loadCustomers();if(id==='attendance')loadAttendance();if(id==='leaves')loadLeaves();if(id==='finance'&&me?.role==='owner')loadFinance();if(id==='files')loadEmployeeFiles();if(id==='invoices'&&me?.role==='owner')loadInvoices();if(id==='reports'&&['owner','deputy'].includes(me?.role))loadReports();if(id==='audit'&&['owner','deputy'].includes(me?.role))loadAudit()}
 async function refresh(){try{
  data=await api('dashboard');
  $('staffCount').textContent=data.staff.filter(s=>!s.terminated_at&&s.active).length;
@@ -22,6 +65,7 @@ async function refresh(){try{
  $('deptAdmin').classList.toggle('hidden',me.role!=='owner');
  $('newDept').innerHTML=data.departments.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');
  $('taskAssignee').innerHTML=data.staff.filter(s=>s.active&&!s.terminated_at&&s.role==='employee').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');
+ $('roomCreate').classList.toggle('hidden',me.role!=='owner');
  $('staffList').innerHTML=data.staff.map(s=>{
   const isTerminated=!!s.terminated_at;
   const actions=!isTerminated&&s.role!=='owner'&&['owner','manager'].includes(me.role)?' <button class="secondary" onclick="toggleStaff(\''+s.id+'\','+(!s.active)+')">'+(s.active?'إيقاف':'تفعيل')+'</button> <button style="background:#9b3038;color:white" onclick="terminateStaff(\''+s.id+'\')">فصل نهائي</button>':'';
