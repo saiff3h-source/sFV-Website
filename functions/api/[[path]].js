@@ -209,7 +209,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='customers'&&!sub&&method==='GET'){
     if(u.role!=='owner')return fail('عرض العملاء متاح لرئيس التنفيذ فقط.',403);
-    const rows=await env.DB.prepare('SELECT c.phone,c.customer_name,c.is_premium,c.updated_at,COUNT(o.id) order_count,MAX(o.created_at) last_order FROM customer_memberships c LEFT JOIN orders o ON o.customer_phone=c.phone GROUP BY c.phone,c.customer_name,c.is_premium,c.updated_at ORDER BY c.updated_at DESC LIMIT 1000').all();
+    const rows=await env.DB.prepare('SELECT o.customer_phone phone,MAX(o.customer_name) customer_name,COALESCE(c.is_premium,0) is_premium,COALESCE(c.updated_at,MAX(o.created_at)) updated_at,COUNT(o.id) order_count,MAX(o.created_at) last_order FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone GROUP BY o.customer_phone,c.is_premium,c.updated_at ORDER BY MAX(o.created_at) DESC LIMIT 1000').all();
     return json({customers:rows.results});
    }
    if(route==='customers'&&sub==='premium'&&method==='POST'){
