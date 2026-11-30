@@ -10,6 +10,8 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
  try {
   if(route==='status'&&method==='GET'){const x=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first();return json({initialized:x.n>0})}
@@ -25,6 +27,41 @@ export async function onRequest({request,env}) {
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
+
+  if(route==='payroll'&&method==='GET'){
+   if(u.role!=='owner')return fail('إدارة الرواتب متاحة لرئيس التنفيذ فقط.',403);
+   const month=new Date().toISOString().slice(0,7);
+   const [people,deductions]=await Promise.all([
+    env.DB.prepare("SELECT u.id,u.name,u.role,u.active,s.monthly_salary,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u LEFT JOIN payroll_salaries s ON s.user_id=u.id WHERE u.role IN ('deputy','manager','employee') ORDER BY CASE u.role WHEN 'deputy' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,u.name").bind(month).all(),
+    env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 300").all()
+   ]);
+   return json({month,people:people.results,deductions:deductions.results})
+  }
+  if(route==='payroll'&&sub==='salary'&&method==='POST'){
+   if(u.role!=='owner')return fail('تعديل الرواتب متاح لرئيس التنفيذ فقط.',403);
+   const b=await body(request),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),salary=Number(b.monthly_salary);
+   if(!target)return fail('اختر حساباً تابعاً لرئيس التنفيذ.');
+   if(!Number.isFinite(salary)||salary<0||salary>1000000)return fail('أدخل راتباً صحيحاً بين 0 و1,000,000 ريال.');
+   const now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO payroll_salaries(user_id,monthly_salary,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET monthly_salary=excluded.monthly_salary,updated_by=excluded.updated_by,updated_at=excluded.updated_at').bind(target.id,salary,u.id,now).run();
+   await log(env,u.id,'تحديث الراتب الشهري للحساب '+target.id+' إلى '+salary+' ريال');
+   return json({ok:true})
+  }
+  if(route==='payroll'&&sub==='deduction'&&method==='POST'){
+   if(u.role!=='owner')return fail('تنفيذ الخصومات متاح لرئيس التنفيذ فقط.',403);
+   const b=await body(request),target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),amount=Number(b.amount),reason=String(b.reason||'').trim().slice(0,300),basis=String(b.basis||'').trim().slice(0,500);
+   if(!target)return fail('اختر حساباً تابعاً لرئيس التنفيذ.');
+   if(!Number.isFinite(amount)||amount<=0||amount>1000000)return fail('أدخل مبلغ خصم صحيحاً أكبر من صفر.');
+   if(!reason||!basis)return fail('اكتب سبب الخصم والموافقة الخطية أو المسوغ النظامي.');
+   const month=new Date().toISOString().slice(0,7),salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(target.id).first();
+   if(!salary||Number(salary.monthly_salary)<=0)return fail('حدد الراتب الشهري لهذا الحساب أولاً.');
+   const total=await env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_deductions WHERE user_id=? AND month=?').bind(target.id,month).first();
+   if(Number(total.total)+amount>Number(salary.monthly_salary)*0.5+0.000001)return fail('الخصم يتجاوز الحد الافتراضي 50% من الراتب الشهري لهذا الشهر.');
+   const did=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO payroll_deductions(id,user_id,amount,reason,basis,month,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(did,target.id,amount,reason,basis,month,u.id,now).run();
+   await log(env,u.id,'تسجيل خصم '+amount+' ريال على '+target.name+' لشهر '+month);
+   return json({ok:true,id:did})
+  }
   if(route==='owner-summary'&&method==='GET'){
    if(u.role!=='owner')return fail('ملخص النظام خاص برئيس التنفيذ فقط.',403);
    const [staff,managers,employees,terminated,tasks,openTasks,departments,orders,orderStats,activity]=await Promise.all([
