@@ -110,8 +110,8 @@ export async function onRequest({request,env}) {
    const fid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO finance_entries(id,kind,amount,description,entry_date,created_by,created_at) VALUES(?,?,?,?,?,?,?)').bind(fid,b.kind,amount,String(b.description).slice(0,300),b.entry_date,u.id,now).run();await log(env,u.id,'إضافة قيد مالي: '+b.kind+' '+amount);return json({ok:true,id:fid})
   }
   if(route==='employee-files'&&method==='GET'){
-   if(!['owner','deputy','manager'].includes(u.role))return fail('عرض ملفات الموظفين غير متاح.',403);
-   const rows=u.role==='manager'?await env.DB.prepare("SELECT f.*,u.name user_name FROM employee_files f JOIN users u ON u.id=f.user_id WHERE u.department_id=? ORDER BY f.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT f.*,u.name user_name FROM employee_files f JOIN users u ON u.id=f.user_id ORDER BY f.created_at DESC LIMIT 500').all();return json({files:rows.results,people:(await env.DB.prepare("SELECT id,name,role FROM users WHERE role IN ('manager','employee','deputy') AND active=1").all()).results})
+   if(!['owner','deputy','manager','employee'].includes(u.role))return fail('عرض ملفات الموظفين غير متاح.',403);
+   const rows=u.role==='manager'?await env.DB.prepare("SELECT f.*,u.name user_name FROM employee_files f JOIN users u ON u.id=f.user_id WHERE u.department_id=? ORDER BY f.created_at DESC LIMIT 300").bind(u.department_id).all():['owner','deputy'].includes(u.role)?await env.DB.prepare('SELECT f.*,u.name user_name FROM employee_files f JOIN users u ON u.id=f.user_id ORDER BY f.created_at DESC LIMIT 500').all():await env.DB.prepare('SELECT f.*,u.name user_name FROM employee_files f JOIN users u ON u.id=f.user_id WHERE f.user_id=? ORDER BY f.created_at DESC LIMIT 100').bind(u.id).all();const people=['owner'].includes(u.role)?(await env.DB.prepare("SELECT id,name,role FROM users WHERE role IN ('manager','employee','deputy') AND active=1").all()).results:[];return json({files:rows.results,people})
   }
   if(route==='employee-files'&&method==='POST'){
    if(u.role!=='owner')return fail('إضافة ملفات الموظفين لرئيس التنفيذ فقط.',403);
