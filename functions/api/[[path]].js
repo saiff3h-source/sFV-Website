@@ -37,11 +37,12 @@ export async function onRequest({request,env}) {
   if(route==='payroll'&&method==='GET'){
    if(u.role!=='owner')return fail('إدارة الرواتب متاحة لرئيس التنفيذ فقط.',403);
    const month=new Date().toISOString().slice(0,7);
-   const [people,deductions]=await Promise.all([
+   const [people,deductions,payments]=await Promise.all([
     env.DB.prepare("SELECT u.id,u.name,u.role,u.active,s.monthly_salary,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u LEFT JOIN payroll_salaries s ON s.user_id=u.id WHERE u.role IN ('deputy','manager','employee') ORDER BY CASE u.role WHEN 'deputy' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,u.name").bind(month).all(),
-    env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 300").all()
+    env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 300").all(),
+    env.DB.prepare("SELECT p.*,u.name user_name FROM payroll_payments p JOIN users u ON u.id=p.user_id ORDER BY p.paid_at DESC LIMIT 300").all()
    ]);
-   return json({month,people:people.results,deductions:deductions.results})
+   return json({month,people:people.results,deductions:deductions.results,payments:payments.results})
   }
   if(route==='payroll'&&sub==='salary'&&method==='POST'){
    if(u.role!=='owner')return fail('تعديل الرواتب متاح لرئيس التنفيذ فقط.',403);
@@ -138,6 +139,20 @@ export async function onRequest({request,env}) {
    if(!['owner','deputy'].includes(u.role))return fail('التقارير متاحة لرئيس التنفيذ ووكيله فقط.',403);
    const tasks=await env.DB.prepare("SELECT u.id,u.name,u.role,COUNT(t.id) total,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed,SUM(CASE WHEN t.status NOT IN ('مكتملة','ملغاة') THEN 1 ELSE 0 END) open FROM users u LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role IN ('manager','employee') GROUP BY u.id ORDER BY u.role,u.name").all();
    const reviews=await env.DB.prepare('SELECT u.name,AVG(r.score) average,COUNT(r.id) count FROM users u LEFT JOIN staff_reviews r ON r.user_id=u.id WHERE u.role IN (\'manager\',\'employee\') GROUP BY u.id ORDER BY u.name').all();return json({tasks:tasks.results,reviews:reviews.results})
+  }
+  if(route==='payroll'&&sub==='my'&&method==='GET'){
+   const month=new Date().toISOString().slice(0,7),salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(u.id).first();
+   const [deductions,payments]=await Promise.all([env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_deductions WHERE user_id=? AND month=?').bind(u.id,month).first(),env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_payments WHERE user_id=? AND month=?').bind(u.id,month).first()]);
+   const base=Number(salary?.monthly_salary)||0,ded=Number(deductions.total)||0,paid=Number(payments.total)||0;return json({month,salary:base,deductions:ded,paid,remaining:Math.max(0,base-ded-paid)})
+  }
+  if(route==='payroll'&&sub==='payment'&&method==='POST'){
+   if(u.role!=='owner')return fail('تسجيل صرف الرواتب لرئيس التنفيذ فقط.',403);
+   const b=await body(request),target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),month=String(b.month||'');
+   const amount=Number(b.amount);if(!target||!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(amount)||amount<=0)return fail('راجع الموظف والشهر والمبلغ.');
+   const salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(target.id).first();if(!salary)return fail('حدد الراتب الشهري أولاً.');
+   const [deductions,paid]=await Promise.all([env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_deductions WHERE user_id=? AND month=?').bind(target.id,month).first(),env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_payments WHERE user_id=? AND month=?').bind(target.id,month).first()]);
+   const remaining=Math.max(0,Number(salary.monthly_salary)-Number(deductions.total)-Number(paid.total));if(amount>remaining+0.000001)return fail('المبلغ يتجاوز صافي الراتب المتبقي ('+remaining+' ريال).');
+   const pid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO payroll_payments(id,user_id,month,amount,paid_at,note) VALUES(?,?,?,?,?,?)').bind(pid,target.id,month,amount,now,String(b.note||'').slice(0,300)).run();await log(env,u.id,'تسجيل صرف '+amount+' ريال إلى '+target.name+' لشهر '+month);return json({ok:true,id:pid,remaining:remaining-amount})
   }
   if(route==='owner-summary'&&method==='GET'){
    if(u.role!=='owner')return fail('ملخص النظام خاص برئيس التنفيذ فقط.',403);
