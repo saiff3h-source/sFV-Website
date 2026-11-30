@@ -12,6 +12,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_payments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,month TEXT NOT NULL,amount REAL NOT NULL,paid_at TEXT NOT NULL,note TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS attendance(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,notes TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'قيد المراجعة\',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS finance_entries(id TEXT PRIMARY KEY,kind TEXT NOT NULL,amount REAL NOT NULL,description TEXT NOT NULL,entry_date TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
@@ -68,14 +69,17 @@ export async function onRequest({request,env}) {
    return json({ok:true,id:did})
   }
   if(route==='attendance'&&method==='GET'){
-   const day=new Date().toISOString().slice(0,10);
-   const rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.created_at>=? ORDER BY a.created_at DESC LIMIT 500").bind(day+'T00:00:00.000Z').all();
+   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   let rows;
+   if(['owner','deputy'].includes(u.role))rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(day).all();
+   else if(u.role==='manager')rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
+   else rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 100").bind(u.id,day).all();
    return json({records:rows.results,own:rows.results.filter(x=>x.user_id===u.id)})
   }
   if(route==='attendance'&&method==='POST'){
    const b=await body(request),kind=b.kind;
    if(!['حضور','انصراف'].includes(kind))return fail('نوع تسجيل غير صحيح.');
-   const day=new Date().toISOString().slice(0,10),last=await env.DB.prepare('SELECT kind FROM attendance WHERE user_id=? AND substr(created_at,1,10)=? ORDER BY created_at DESC LIMIT 1').bind(u.id,day).first();
+   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),last=await env.DB.prepare("SELECT kind FROM attendance WHERE user_id=? AND date(datetime(created_at,'+3 hours'))=? ORDER BY created_at DESC LIMIT 1").bind(u.id,day).first();
    if(kind==='حضور'&&last)return fail('تم تسجيل حركة لهذا اليوم بالفعل.',409);
    if(kind==='انصراف'&&(!last||last.kind!=='حضور'))return fail('يجب تسجيل الحضور أولاً، ولا يمكن تكرار الانصراف.',409);
    const now=new Date().toISOString();await env.DB.prepare('INSERT INTO attendance(id,user_id,kind,created_at,notes) VALUES(?,?,?,?,?)').bind(id(),u.id,kind,now,String(b.notes||'').slice(0,300)).run();await log(env,u.id,'تسجيل '+kind);return json({ok:true,created_at:now})
@@ -90,7 +94,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='leaves'&&sub&&method==='PATCH'){
    const b=await body(request);if(!['مقبولة','مرفوضة'].includes(b.status)||!['owner','deputy','manager'].includes(u.role))return fail('لا تملك صلاحية مراجعة الطلب.',403);
-   const req=await env.DB.prepare('SELECT l.*,x.department_id FROM leave_requests l JOIN users x ON x.id=l.user_id WHERE l.id=?').bind(sub).first();if(!req||(u.role==='manager'&&req.department_id!==u.department_id))return fail('طلب الإجازة غير موجود أو خارج قسمك.',403);
+   const req=await env.DB.prepare('SELECT l.*,x.department_id FROM leave_requests l JOIN users x ON x.id=l.user_id WHERE l.id=?').bind(sub).first();if(!req||req.user_id===u.id||(u.role==='manager'&&req.department_id!==u.department_id))return fail('طلب الإجازة غير موجود أو خارج قسمك.',403);
    if(req.status!=='قيد المراجعة')return fail('تمت مراجعة هذا الطلب مسبقاً.',409);
    await env.DB.prepare('UPDATE leave_requests SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?').bind(b.status,u.id,new Date().toISOString(),sub).run();await log(env,u.id,'مراجعة طلب إجازة: '+b.status);return json({ok:true})
   }
@@ -110,7 +114,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='employee-files'&&method==='POST'){
    if(u.role!=='owner')return fail('إضافة ملفات الموظفين لرئيس التنفيذ فقط.',403);
-   const b=await body(request),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role<>'owner'").bind(b.user_id).first();if(!target||!String(b.title||'').trim())return fail('اختر موظفاً واكتب عنوان المستند.');
+   const b=await body(request),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role<>'owner'").bind(b.user_id).first();if(!target||!String(b.title||'').trim())return fail('اختر موظفاً واكتب عنوان المستند.');if(b.reference&&!/^https?:\/\//i.test(String(b.reference)))return fail('يجب أن يكون مرجع المستند رابطاً يبدأ بـ https:// أو http://.');
    const fid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO employee_files(id,user_id,title,reference,note,created_by,created_at) VALUES(?,?,?,?,?,?,?)').bind(fid,target.id,String(b.title).slice(0,140),String(b.reference||'').slice(0,500),String(b.note||'').slice(0,500),u.id,now).run();await log(env,u.id,'إضافة سجل ملف موظف');return json({ok:true,id:fid})
   }
   if(route==='invoices'&&method==='GET'){
@@ -153,12 +157,12 @@ export async function onRequest({request,env}) {
   }
   if(route==='backup'&&method==='GET'){
    if(u.role!=='owner')return fail('النسخ الاحتياطي خاص برئيس التنفيذ.',403);
-   const [users,departments,tasks,orders,terminations,activity,salaries,deductions]=await Promise.all([
+   const [users,departments,tasks,orders,terminations,activity,salaries,deductions,attendance,leaves,finance,employeeFiles,invoices,payments]=await Promise.all([
     env.DB.prepare('SELECT id,name,email,role,department_id,active,created_at FROM users').all(),
     env.DB.prepare('SELECT * FROM departments').all(),env.DB.prepare('SELECT * FROM tasks').all(),env.DB.prepare('SELECT * FROM orders').all(),
-    env.DB.prepare('SELECT * FROM staff_terminations').all(),env.DB.prepare('SELECT * FROM activity ORDER BY id').all(),env.DB.prepare('SELECT * FROM payroll_salaries').all(),env.DB.prepare('SELECT * FROM payroll_deductions').all()
+    env.DB.prepare('SELECT * FROM staff_terminations').all(),env.DB.prepare('SELECT * FROM activity ORDER BY id').all(),env.DB.prepare('SELECT * FROM payroll_salaries').all(),env.DB.prepare('SELECT * FROM payroll_deductions').all(),env.DB.prepare('SELECT * FROM attendance').all(),env.DB.prepare('SELECT * FROM leave_requests').all(),env.DB.prepare('SELECT * FROM finance_entries').all(),env.DB.prepare('SELECT * FROM employee_files').all(),env.DB.prepare('SELECT * FROM invoices').all(),env.DB.prepare('SELECT * FROM payroll_payments').all()
    ]);
-   return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results})
+   return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results,attendance:attendance.results,leave_requests:leaves.results,finance_entries:finance.results,employee_files:employeeFiles.results,invoices:invoices.results,payroll_payments:payments.results})
   }
   if(route==='orders'&&method==='GET'){
    if(u.role!=='owner')return fail('عرض جميع الطلبات متاح لرئيس التنفيذ فقط.',403);
