@@ -1,7 +1,7 @@
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · حفر الباطن'}
 let me=null, data={};
-const TURNSTILE_SITE_KEY='0x4AAAAAAGZ5vqmV4tKmQnrF';
+const TURNSTILE_SITE_KEY='0x4AAAAAAGZ7k0GnPdnJ5Xyg';
 let turnstileWidgetId=null,turnstileToken='';
 function mountTurnstile(){
  const el=$('turnstile-container');
