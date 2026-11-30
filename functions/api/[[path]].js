@@ -27,6 +27,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS employee_files(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,reference TEXT,note TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,invoice_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT,description TEXT NOT NULL,amount REAL NOT NULL,status TEXT NOT NULL DEFAULT \'غير مدفوعة\',created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_memberships(phone TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)').run();
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',writeKey=await digest('api-write:'+ip),windowMs=5*60*1000;
@@ -56,7 +57,7 @@ export async function onRequest({request,env}) {
    if(typeof b.name!=='string'||!b.name.trim()||b.name.length>70||typeof b.phone!=='string'||b.phone.trim().length<5||b.phone.length>25)return fail('أدخل الاسم ورقم تواصل صحيحاً.');
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>10)return fail('السلة فارغة أو غير صحيحة.');
    const items=[];let total=0;for(const item of b.items){const p=catalog[item.id],q=Number(item.quantity);if(!p||!Number.isInteger(q)||q<1||q>20)return fail('توجد باقة أو كمية غير صحيحة.');items.push({id:item.id,name:p.name,price:p.price,quantity:q});total+=p.price*q}
-   const oid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?, ?,?)').bind(oid,b.name.trim(),b.phone.trim(),JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
+   const oid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?, ?,?)').bind(oid,b.name.trim(),b.phone.trim(),JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
@@ -206,9 +207,18 @@ export async function onRequest({request,env}) {
    ]);
    return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results,attendance:attendance.results,leave_requests:leaves.results,finance_entries:finance.results,employee_files:employeeFiles.results,invoices:invoices.results,payroll_payments:payments.results})
   }
+  if(route==='customers'&&sub==='premium'&&method==='POST'){
+   if(u.role!=='owner')return fail('تحويل العملاء إلى مميزين متاح لرئيس التنفيذ فقط.',403);
+   const b=await body(request),phone=String(b.phone||'').trim(),name=String(b.name||'').trim();
+   if(phone.length<5||phone.length>25||!name||name.length>100||typeof b.premium!=='boolean')return fail('بيانات العميل غير صحيحة.');
+   const now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,?,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,is_premium=excluded.is_premium,updated_at=excluded.updated_at').bind(phone,name,b.premium?1:0,now).run();
+   await log(env,u.id,(b.premium?'ترقية العميل إلى مميز: ':'إلغاء تمييز العميل: ')+name);
+   return json({ok:true,is_premium:b.premium});
+  }
   if(route==='orders'&&method==='GET'){
    if(u.role!=='owner')return fail('عرض جميع الطلبات متاح لرئيس التنفيذ فقط.',403);
-   const rows=await env.DB.prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 500').all();return json({orders:rows.results})
+   const rows=await env.DB.prepare('SELECT o.*,COALESCE(c.is_premium,0) is_premium FROM orders o LEFT JOIN customer_memberships c ON c.phone=o.customer_phone ORDER BY o.created_at DESC LIMIT 500').all();return json({orders:rows.results})
   }
   if(route==='orders'&&sub&&method==='PATCH'){
    if(u.role!=='owner')return fail('تعديل الطلبات متاح لرئيس التنفيذ فقط.',403);
