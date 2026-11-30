@@ -15,15 +15,16 @@ async function loadApp(){$('auth').classList.add('hidden');$('app').classList.re
 
 let activeChatRoom=null;
 async function loadRooms(){
+ // Show the owner's create form independently of room-list loading.
+ $('roomCreate').classList.toggle('hidden',me?.role!=='owner');
+ if(me?.role==='owner'){
+  const staff=(data.staff||[]).filter(x=>x.id!==me.id&&x.active&&!x.terminated_at&&['deputy','manager','employee'].includes(x.role));
+  $('roomInviteList').innerHTML=staff.map(x=>'<label class="task" style="display:block;margin:5px 0"><input type="checkbox" class="room-invite" value="'+esc(x.id)+'"> '+esc(x.name)+' — '+esc(roleName(x.role))+'</label>').join('')||'<p class="muted">لا يوجد موظفون نشطون لدعوتهم.</p>';
+ }
  try{
   const r=await api('rooms');
-  $('roomsList').innerHTML=r.rooms.map(x=>'<button type="button" class="task" style="width:100%;text-align:right;margin-bottom:8px" onclick="openChatRoom(\''+esc(x.id)+'\',\''+esc(x.name).replace(/'/g,'&#39;')+'\')"><b>'+esc(x.name)+'</b><span class="muted"> · '+Number(x.member_count)+' أعضاء · '+Number(x.message_count)+' رسالة</span></button>').join('')||'<p class="muted">لم تتم دعوتك إلى أي قاعة بعد.</p>';
-  $('roomCreate').classList.toggle('hidden',me?.role!=='owner');
-  if(me?.role==='owner'){
-   const staff=(data.staff||[]).filter(x=>x.id!==me.id&&x.active&&!x.terminated_at&&['deputy','manager','employee'].includes(x.role));
-   $('roomInviteList').innerHTML=staff.map(x=>'<label class="task" style="display:block;margin:5px 0"><input type="checkbox" class="room-invite" value="'+esc(x.id)+'"> '+esc(x.name)+' — '+esc(roleName(x.role))+'</label>').join('')||'<p class="muted">لا يوجد موظفون نشطون لدعوتهم.</p>';
-  }
- }catch(e){$('roomsList').textContent=e.message}
+  $('roomsList').innerHTML=r.rooms.map(x=>'<button type="button" class="task" style="width:100%;text-align:right;margin-bottom:8px" onclick="openChatRoom(\\''+esc(x.id)+'\\',\\''+esc(x.name).replace(/'/g,'&#39;')+'\\')"><b>'+esc(x.name)+'</b><span class="muted"> · '+Number(x.member_count)+' أعضاء · '+Number(x.message_count)+' رسالة</span></button>').join('')||'<p class="muted">لم تتم دعوتك إلى أي قاعة بعد.</p>';
+ }catch(e){$('roomsList').textContent='تعذر تحميل القاعات: '+e.message}
 }
 async function createChatRoom(){
  if(me?.role!=='owner')return;
