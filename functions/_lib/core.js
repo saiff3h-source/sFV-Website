@@ -6,7 +6,15 @@ export async function hashPassword(password,saltHex){const salt=saltHex?Uint8Arr
 export async function checkPassword(password,salt,expected){const x=await hashPassword(password,salt);return x.hash===expected}
 export async function sessionUser(request,env){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(!token)return null;const digest=hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));const row=await env.DB.prepare('SELECT u.id,u.name,u.email,u.role,u.department_id,d.name department_name,u.active FROM sessions s JOIN users u ON u.id=s.user_id LEFT JOIN departments d ON d.id=u.department_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1').bind(digest,Date.now()).first();return row||null}
 export function cookie(value,maxAge){return `sfv_session=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`}
-export async function log(env,userId,message){await env.DB.prepare('INSERT INTO activity(user_id,message,created_at) VALUES(?,?,?)').bind(userId,message,new Date().toISOString()).run()}
+export async function log(env,userId,message){
+ const now=new Date().toISOString();
+ await env.DB.prepare('INSERT INTO activity(user_id,message,created_at) VALUES(?,?,?)').bind(userId,message,now).run();
+ const actor=await env.DB.prepare('SELECT role,department_id FROM users WHERE id=?').bind(userId).first();
+ if(actor?.role==='assistant_manager'&&actor.department_id){
+  const managers=await env.DB.prepare("SELECT id FROM users WHERE role='manager' AND active=1 AND department_id=?").bind(actor.department_id).all();
+  if(managers.results.length) await env.DB.batch(managers.results.map(m=>env.DB.prepare('INSERT INTO notifications(id,recipient_id,actor_id,message,created_at,read_at) VALUES(?,?,?,?,?,NULL)').bind(crypto.randomUUID(),m.id,userId,message,now)));
+ }
+}
 export const id=()=>crypto.randomUUID();
 export function canManageStaff(u,target){return u.role==='owner'||(u.role==='manager'&&u.department_id===target.department_id&&target.role==='employee')}
 export function canSeeUser(u,target){return u.role==='owner'||(['manager','assistant_manager'].includes(u.role)&&u.department_id===target.department_id)||u.id===target.id}
