@@ -254,12 +254,33 @@ export async function onRequest({request,env}) {
   }
   if(route==='backup'&&method==='GET'){
    if(u.role!=='owner')return fail('النسخ الاحتياطي خاص برئيس التنفيذ.',403);
-   const [users,departments,tasks,orders,terminations,activity,salaries,deductions,attendance,leaves,finance,employeeFiles,invoices,payments]=await Promise.all([
+   const [users,departments,tasks,orders,terminations,activity,salaries,deductions,attendance,leaves,finance,employeeFiles,invoices,payments,reviews,suggestions,notifications,phoneMemberships,emailMemberships,chatRooms,chatMembers,chatMessages]=await Promise.all([
     env.DB.prepare('SELECT id,name,email,role,department_id,active,created_at FROM users').all(),
-    env.DB.prepare('SELECT * FROM departments').all(),env.DB.prepare('SELECT * FROM tasks').all(),env.DB.prepare('SELECT * FROM orders').all(),
-    env.DB.prepare('SELECT * FROM staff_terminations').all(),env.DB.prepare('SELECT * FROM activity ORDER BY id').all(),env.DB.prepare('SELECT * FROM payroll_salaries').all(),env.DB.prepare('SELECT * FROM payroll_deductions').all(),env.DB.prepare('SELECT * FROM attendance').all(),env.DB.prepare('SELECT * FROM leave_requests').all(),env.DB.prepare('SELECT * FROM finance_entries').all(),env.DB.prepare('SELECT * FROM employee_files').all(),env.DB.prepare('SELECT * FROM invoices').all(),env.DB.prepare('SELECT * FROM payroll_payments').all()
+    env.DB.prepare('SELECT * FROM departments').all(),
+    env.DB.prepare('SELECT * FROM tasks').all(),
+    env.DB.prepare('SELECT * FROM orders').all(),
+    env.DB.prepare('SELECT * FROM staff_terminations').all(),
+    env.DB.prepare('SELECT * FROM activity ORDER BY id').all(),
+    env.DB.prepare('SELECT * FROM payroll_salaries').all(),
+    env.DB.prepare('SELECT * FROM payroll_deductions').all(),
+    env.DB.prepare('SELECT * FROM attendance').all(),
+    env.DB.prepare('SELECT * FROM leave_requests').all(),
+    env.DB.prepare('SELECT * FROM finance_entries').all(),
+    env.DB.prepare('SELECT * FROM employee_files').all(),
+    env.DB.prepare('SELECT * FROM invoices').all(),
+    env.DB.prepare('SELECT * FROM payroll_payments').all(),
+    env.DB.prepare('SELECT * FROM staff_reviews').all(),
+    env.DB.prepare('SELECT * FROM suggestions').all(),
+    env.DB.prepare('SELECT * FROM notifications').all(),
+    env.DB.prepare('SELECT * FROM customer_memberships').all(),
+    env.DB.prepare('SELECT * FROM customer_email_memberships').all(),
+    env.DB.prepare('SELECT * FROM chat_rooms').all(),
+    env.DB.prepare('SELECT * FROM chat_room_members').all(),
+    env.DB.prepare('SELECT * FROM chat_messages').all()
    ]);
-   return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results,attendance:attendance.results,leave_requests:leaves.results,finance_entries:finance.results,employee_files:employeeFiles.results,invoices:invoices.results,payroll_payments:payments.results})
+   const data={users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results,attendance:attendance.results,leave_requests:leaves.results,finance_entries:finance.results,employee_files:employeeFiles.results,invoices:invoices.results,payroll_payments:payments.results,staff_reviews:reviews.results,suggestions:suggestions.results,notifications:notifications.results,customer_memberships:phoneMemberships.results,customer_email_memberships:emailMemberships.results,chat_rooms:chatRooms.results,chat_room_members:chatMembers.results,chat_messages:chatMessages.results};
+   const table_counts=Object.fromEntries(Object.entries(data).map(([name,rows])=>[name,rows.length]));
+   return json({product:'SF V',backup_version:2,backup_at:new Date().toISOString(),table_counts,data,security_note:'لا يتضمن هذا التصدير كلمات المرور أو رموز الجلسات أو مفاتيح الحماية. استخدم استعادة Cloudflare D1 Time Travel عند الحاجة إلى استرجاع قاعدة البيانات كاملة.'});
   }
   if(route==='customers'&&!sub&&method==='GET'){
     if(u.role!=='owner')return fail('عرض العملاء متاح لرئيس التنفيذ فقط.',403);
