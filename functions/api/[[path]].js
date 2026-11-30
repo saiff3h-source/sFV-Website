@@ -6,6 +6,19 @@ const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
+async function verifyTurnstile(request,env,token){
+ if(!env.TURNSTILE_SECRET)return {ok:false,status:503,error:'إعداد الحماية غير مكتمل على الخادم. يرجى مراجعة إعدادات Cloudflare.'};
+ if(typeof token!=='string'||!token||token.length>2048)return {ok:false,status:400,error:'أكمل اختبار التحقق أولاً.'};
+ try{
+  const form=new URLSearchParams();form.set('secret',env.TURNSTILE_SECRET);form.set('response',token);
+  const ip=request.headers.get('CF-Connecting-IP');if(ip)form.set('remoteip',ip);
+  const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:form.toString()});
+  if(!response.ok)return {ok:false,status:503,error:'تعذر الاتصال بخدمة التحقق. حاول مجدداً بعد قليل.'};
+  const result=await response.json();
+  if(result.success!==true)return {ok:false,status:403,error:'انتهت صلاحية اختبار التحقق أو لم ينجح. أعد الاختبار وحاول مجدداً.'};
+  return {ok:true};
+ }catch(e){console.error('SFV Turnstile verification failed:',e?.message||e);return {ok:false,status:503,error:'تعذر إكمال التحقق الأمني حالياً. حاول مجدداً.'}}
+}
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
@@ -29,10 +42,11 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
  try {
   if(route==='status'&&method==='GET'){const x=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first();return json({initialized:x.n>0})}
-  if(route==='setup'&&method==='POST'){const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('setup:'+ip);if(await rateBlocked(env,key,3,60*60*1000))return fail('تم إيقاف محاولات الإعداد مؤقتاً. حاول بعد ساعة.',429);await rateFailure(env,key,3,60*60*1000);await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_single_owner ON users(role) WHERE role='owner'").run();const b=await body(request);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);let p;try{p=await hashPassword(b.password)}catch(e){console.error('SFV owner password hashing failed:',e?.stack||e);return fail('تعذر تجهيز كلمة المرور على الخادم. رمز التشخيص: '+(e?.name||'unknown')+'.',500)}const uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
+  if(route==='setup'&&method==='POST'){const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('setup:'+ip);if(await rateBlocked(env,key,3,60*60*1000))return fail('تم إيقاف محاولات الإعداد مؤقتاً. حاول بعد ساعة.',429);await rateFailure(env,key,3,60*60*1000);await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_single_owner ON users(role) WHERE role='owner'").run();const b=await body(request);const captcha=await verifyTurnstile(request,env,b.turnstileToken);if(!captcha.ok)return fail(captcha.error,captcha.status);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);let p;try{p=await hashPassword(b.password)}catch(e){console.error('SFV owner password hashing failed:',e?.stack||e);return fail('تعذر تجهيز كلمة المرور على الخادم. رمز التشخيص: '+(e?.name||'unknown')+'.',500)}const uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
   if(route==='login'&&method==='POST'){
    const b=await body(request),ip=request.headers.get('CF-Connecting-IP')||'unknown',email=typeof b.email==='string'?b.email.trim().toLowerCase().slice(0,160):'',comboKey=await digest('login:'+ip+':'+email),ipKey=await digest('login-ip:'+ip),windowMs=15*60*1000;
    if(await rateBlocked(env,comboKey,5,windowMs)||await rateBlocked(env,ipKey,25,windowMs))return fail('محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.',429);
+   const captcha=await verifyTurnstile(request,env,b.turnstileToken);if(!captcha.ok)return fail(captcha.error,captcha.status);
    const valid=validEmail(email)&&typeof b.password==='string'&&b.password.length<=128;
    const u=valid?await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first():null;
    const passwordMatch=await checkPassword(typeof b.password==='string'?b.password:'',u?.password_salt||'00000000000000000000000000000000',u?.password_hash||'0'.repeat(64));
