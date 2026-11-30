@@ -23,7 +23,8 @@ async function loadRooms(){
  }
  try{
   const r=await api('rooms');
-  $('roomsList').innerHTML=r.rooms.map(x=>'<button type="button" class="task" style="width:100%;text-align:right;margin-bottom:8px" onclick="openChatRoom(\\''+esc(x.id)+'\\',\\''+esc(x.name).replace(/'/g,'&#39;')+'\\')"><b>'+esc(x.name)+'</b><span class="muted"> · '+Number(x.member_count)+' أعضاء · '+Number(x.message_count)+' رسالة</span></button>').join('')||'<p class="muted">لم تتم دعوتك إلى أي قاعة بعد.</p>';
+  $('roomsList').innerHTML=r.rooms.map(x=>'<button type="button" class="task room-open" data-room-id="'+esc(x.id)+'" data-room-name="'+esc(x.name)+'" style="width:100%;text-align:right;margin-bottom:8px"><b>'+esc(x.name)+'</b><span class="muted"> · '+Number(x.member_count)+' أعضاء · '+Number(x.message_count)+' رسالة</span></button>').join('')||'<p class="muted">لم تتم دعوتك إلى أي قاعة بعد.</p>';
+  $('roomsList').querySelectorAll('.room-open').forEach(button=>button.addEventListener('click',()=>openChatRoom(button.dataset.roomId,button.dataset.roomName)));
  }catch(e){$('roomsList').textContent='تعذر تحميل القاعات: '+e.message}
 }
 async function createChatRoom(){
