@@ -13,7 +13,7 @@ function showTab(id,b){['home','staff','tasks','departments','orders'].forEach(x
 async function refresh(){try{
  data=await api('dashboard');
  $('staffCount').textContent=data.staff.filter(s=>!s.terminated_at&&s.active).length;
- $('taskCount').textContent=data.tasks.length;$('deptCount').textContent=data.departments.length;
+ $('taskCount').textContent=data.tasks.length;$('deptCount').textContent=data.departments.length;$('ownerStats').classList.toggle('hidden',me.role!=='owner');
  $('staffCreate').classList.toggle('hidden',!data.permissions.manage_staff);
  $('taskCreate').classList.toggle('hidden',!data.permissions.assign_tasks);
  $('deptAdmin').classList.toggle('hidden',me.role!=='owner');
