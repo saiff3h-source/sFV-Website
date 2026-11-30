@@ -10,7 +10,7 @@ export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
   if(!sameOrigin(request)||request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('طلب غير مسموح.',403);
-  if(!/^application\\/json(?:\\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail('نوع محتوى الطلب غير مسموح.',415);
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail('نوع محتوى الطلب غير مسموح.',415);
   if(Number(request.headers.get('Content-Length')||0)>65536)return fail('حجم الطلب أكبر من المسموح.',413);
  }
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
