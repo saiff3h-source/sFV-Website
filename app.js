@@ -6,10 +6,13 @@ let turnstileWidgetId=null,turnstileToken='';
 function mountTurnstile(){
  const el=$('turnstile-container');
  if(!el||!window.turnstile||turnstileWidgetId!==null)return;
- turnstileWidgetId=window.turnstile.render(el,{sitekey:TURNSTILE_SITE_KEY,theme:'dark',language:'ar',callback:t=>{turnstileToken=t},'expired-callback':()=>{turnstileToken=''},'error-callback':()=>{turnstileToken='';msg('تعذر تحميل اختبار التحقق. حدّث الصفحة وحاول مجدداً.',true)}});
+ try{
+  turnstileWidgetId=window.turnstile.render(el,{sitekey:TURNSTILE_SITE_KEY,theme:'dark',language:'ar',callback:t=>{turnstileToken=t},'expired-callback':()=>{turnstileToken='';msg('انتهت صلاحية اختبار التحقق. أكمله مرة أخرى.',true)},'error-callback':code=>{turnstileToken='';turnstileWidgetId=null;msg('رفض Cloudflare تحميل اختبار التحقق (رمز '+String(code||'غير معروف')+'). تحقق من Site Key والنطاق المسموح في إعدادات Turnstile.',true)}});
+ }catch(e){turnstileWidgetId=null;msg('تعذر إنشاء اختبار التحقق. تحقق من صحة Site Key وإعداد Hostnames في Cloudflare.',true)}
 }
 (function loadTurnstile(){
- const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=mountTurnstile;s.onerror=()=>msg('تعذر تحميل اختبار التحقق. تحقق من الاتصال ثم حدّث الصفحة.',true);document.head.appendChild(s);
+ if(window.turnstile){mountTurnstile();return}
+ const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=()=>{if(window.turnstile)mountTurnstile();else msg('تم تحميل مكتبة التحقق لكن Cloudflare لم يجهزها. حدّث الصفحة.',true)};s.onerror=()=>msg('تعذر تحميل مكتبة Cloudflare Turnstile. تحقق من الاتصال أو من حجب الشبكة للنطاق challenges.cloudflare.com.',true);document.head.appendChild(s);
 })();
 const $=id=>document.getElementById(id);
 updateSFVClock();setInterval(updateSFVClock,1000);
