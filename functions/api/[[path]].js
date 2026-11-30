@@ -1,5 +1,5 @@
 import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../_lib/core.js';
-const body=async r=>{try{const raw=await r.text();if(new TextEncoder().encode(raw).length>65536)return {};return JSON.parse(raw)}catch{return {}}};
+const body=async r=>{try{const raw=await r.text();if(new TextEncoder().encode(raw).length>1200000)return {};return JSON.parse(raw)}catch{return {}}};
 const rateBlocked=async(env,key,max,windowMs)=>{const row=await env.DB.prepare('SELECT count,window_started FROM security_rate_limits WHERE rate_key=?').bind(key).first();return !!row&&Date.now()-Number(row.window_started)<windowMs&&Number(row.count)>=max};
 const rateFailure=async(env,key,max,windowMs)=>{const now=Date.now();await env.DB.prepare('INSERT INTO security_rate_limits(rate_key,count,window_started) VALUES(?,1,?) ON CONFLICT(rate_key) DO UPDATE SET count=CASE WHEN ?-window_started>=? THEN 1 ELSE count+1 END,window_started=CASE WHEN ?-window_started>=? THEN ? ELSE window_started END').bind(key,now,now,windowMs,now,windowMs,now).run()};
 const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits WHERE rate_key=?').bind(key).run();
@@ -11,7 +11,7 @@ export async function onRequest({request,env}) {
  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
   if(!sameOrigin(request)||request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('طلب غير مسموح.',403);
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail('نوع محتوى الطلب غير مسموح.',415);
-  if(Number(request.headers.get('Content-Length')||0)>65536)return fail('حجم الطلب أكبر من المسموح.',413);
+  if(Number(request.headers.get('Content-Length')||0)>1200000)return fail('حجم الطلب أكبر من المسموح.',413);
  }
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
@@ -29,6 +29,9 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_memberships(phone TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_email_memberships(email TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_room_members(room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_messages(id TEXT PRIMARY KEY,room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),message_text TEXT,image_data TEXT,created_at TEXT NOT NULL)').run();
   const orderColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();if(!orderColumns.results.some(c=>c.name==='customer_email'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
@@ -63,6 +66,43 @@ export async function onRequest({request,env}) {
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
+
+  if(route==='rooms'&&method==='GET'){
+   const rows=await env.DB.prepare('SELECT r.id,r.name,r.created_at,r.created_by,(SELECT COUNT(*) FROM chat_room_members m WHERE m.room_id=r.id) member_count,(SELECT COUNT(*) FROM chat_messages x WHERE x.room_id=r.id) message_count FROM chat_rooms r JOIN chat_room_members m ON m.room_id=r.id WHERE m.user_id=? ORDER BY r.created_at DESC').bind(u.id).all();
+   return json({rooms:rows.results});
+  }
+  if(route==='rooms'&&method==='POST'){
+   if(u.role!=='owner')return fail('إنشاء القاعات ودعوة الأعضاء متاح لرئيس التنفيذ فقط.',403);
+   const b=await body(request),name=String(b.name||'').trim(),ids=Array.isArray(b.member_ids)?[...new Set(b.member_ids.filter(x=>typeof x==='string'))]:[];
+   if(!name||name.length>80)return fail('اكتب اسماً للقاعة لا يتجاوز 80 حرفاً.');
+   if(ids.length>120)return fail('عدد المدعوين أكبر من الحد المسموح.');
+   const all=[...new Set([u.id,...ids])],marks=all.map(()=>'?').join(',');
+   const people=await env.DB.prepare("SELECT id FROM users WHERE active=1 AND role IN ('owner','deputy','manager','employee') AND id IN ("+marks+")").bind(...all).all();
+   if(people.results.length!==all.length)return fail('تأكد أن جميع المدعوين حسابات موظفين أو مديرين نشطة.');
+   const roomId=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO chat_rooms(id,name,created_by,created_at) VALUES(?,?,?,?)').bind(roomId,name,u.id,now).run();
+   const statements=all.map(userId=>env.DB.prepare('INSERT INTO chat_room_members(room_id,user_id,added_by,added_at) VALUES(?,?,?,?)').bind(roomId,userId,u.id,now));
+   await env.DB.batch(statements);await log(env,u.id,'إنشاء قاعة محادثة: '+name);
+   return json({ok:true,id:roomId});
+  }
+  if(route==='rooms'&&sub&&parts[2]==='messages'&&method==='GET'){
+   const member=await env.DB.prepare('SELECT 1 ok FROM chat_room_members WHERE room_id=? AND user_id=?').bind(sub,u.id).first();
+   if(!member)return fail('هذه القاعة غير متاحة لحسابك.',403);
+   const rows=await env.DB.prepare('SELECT m.id,m.message_text,m.image_data,m.created_at,u.id user_id,u.name user_name,u.role user_role FROM chat_messages m JOIN users u ON u.id=m.user_id WHERE m.room_id=? ORDER BY m.created_at DESC LIMIT 100').bind(sub).all();
+   return json({messages:rows.results.reverse()});
+  }
+  if(route==='rooms'&&sub&&parts[2]==='messages'&&method==='POST'){
+   const member=await env.DB.prepare('SELECT 1 ok FROM chat_room_members WHERE room_id=? AND user_id=?').bind(sub,u.id).first();
+   if(!member)return fail('هذه القاعة غير متاحة لحسابك.',403);
+   const b=await body(request),message=String(b.message||'').trim(),imageData=typeof b.image_data==='string'?b.image_data:'';
+   if(message.length>2000)return fail('الرسالة طويلة جداً.');
+   if(imageData&&(!/^data:image\/(jpeg|png|webp);base64,/.test(imageData)||imageData.length>700000))return fail('الصورة غير مدعومة أو حجمها كبير. أرسل صورة أصغر.');
+   if(!message&&!imageData)return fail('اكتب رسالة أو اختر صورة.');
+   const mid=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO chat_messages(id,room_id,user_id,message_text,image_data,created_at) VALUES(?,?,?,?,?,?)').bind(mid,sub,u.id,message||null,imageData||null,now).run();
+   return json({ok:true,id:mid});
+  }
+
 
   if(route==='payroll'&&!sub&&method==='GET'){
    if(u.role!=='owner')return fail('إدارة الرواتب متاحة لرئيس التنفيذ فقط.',403);
