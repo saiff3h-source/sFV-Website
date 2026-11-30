@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 async function api(path,opts={}){const r=await fetch('/api/'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'تعذر تنفيذ الطلب');return j}
 function msg(t,err=false){$('authMsg').innerHTML='<div class="notice '+(err?'error':'')+'">'+esc(t)+'</div>'}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function roleName(r){return r==='owner'?'رئيس التنفيذ':r==='manager'?'مدير قسم':'موظف'}
+function roleName(r){return r==='owner'?'رئيس التنفيذ':r==='deputy'?'وكيل رئيس التنفيذ':r==='manager'?'مدير قسم':'موظف'}
 function formatDate(v){if(!v)return '—';try{return new Date(v).toLocaleString('ar-SA',{dateStyle:'full',timeStyle:'short'})}catch{return String(v)}}
 function moneySAR(n){return new Intl.NumberFormat('ar-SA',{style:'currency',currency:'SAR',maximumFractionDigits:2}).format(Number(n)||0)}
 async function init(){try{const s=await api('status');if(!s.initialized){$('authTitle').textContent='إنشاء حساب رئيس التنفيذ';$('authIntro').textContent='أنشئ الحساب الرئيسي الآن. لا يمكن إنشاء حساب رئيس تنفيذ آخر من شاشة الإعداد.';$('setupHint').classList.remove('hidden');$('nameWrap').classList.remove('hidden');$('authBtn').textContent='إنشاء الحساب الرئيسي';window.firstSetup=true}else{window.firstSetup=false;const m=await api('me');if(m.user){me=m.user;await loadApp()}}}catch(e){msg(e.message,true)}}
@@ -32,7 +32,7 @@ async function refresh(){try{
  }).join('')||'لا توجد مهام.';
  $('deptList').innerHTML=data.departments.map(d=>'<div class="task">'+esc(d.name)+'</div>').join('');
  $('activity').innerHTML=data.activity.map(a=>'<div class="task">'+esc(a.message)+' <small>'+esc(formatDate(a.created_at))+'</small></div>').join('')||'لا توجد نشاطات بعد.';
- const owner=me.role==='owner';$('reviewsTab').classList.toggle('hidden',!['owner','deputy'].includes(me.role));$('summaryOpen').classList.toggle('hidden',!owner);$('ownerTools').classList.toggle('hidden',!owner);$('ownerPrivateNote').classList.toggle('hidden',owner);$('ordersTab').classList.toggle('hidden',!owner);
+ $('newRole').querySelector('option[value="deputy"]').hidden=me.role!=='owner';const owner=me.role==='owner';$('reviewsTab').classList.toggle('hidden',!['owner','deputy'].includes(me.role));$('summaryOpen').classList.toggle('hidden',!owner);$('ownerTools').classList.toggle('hidden',!owner);$('ownerPrivateNote').classList.toggle('hidden',owner);$('ordersTab').classList.toggle('hidden',!owner);
  if(owner)await loadOrders();if(['owner','deputy'].includes(me.role)){await loadReviews();await loadSuggestions()}$('reviewUser').innerHTML=data.staff.filter(x=>['manager','employee'].includes(x.role)&&x.active&&!x.terminated_at).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+roleName(x.role)+'</option>').join('');
  }catch(e){alert(e.message)}}
 async function createStaff(){try{await api('staff',{method:'POST',body:JSON.stringify({name:$('newName').value,email:$('newEmail').value,password:$('newPass').value,role:$('newRole').value,department_id:$('newDept').value})});$('newName').value='';$('newEmail').value='';$('newPass').value='';alert('تم إنشاء الحساب');await refresh()}catch(e){alert(e.message)}}
