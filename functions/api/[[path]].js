@@ -80,12 +80,12 @@ export async function onRequest({request,env}) {
   }
   if(route==='backup'&&method==='GET'){
    if(u.role!=='owner')return fail('النسخ الاحتياطي خاص برئيس التنفيذ.',403);
-   const [users,departments,tasks,orders,terminations,activity]=await Promise.all([
+   const [users,departments,tasks,orders,terminations,activity,salaries,deductions]=await Promise.all([
     env.DB.prepare('SELECT id,name,email,role,department_id,active,created_at FROM users').all(),
     env.DB.prepare('SELECT * FROM departments').all(),env.DB.prepare('SELECT * FROM tasks').all(),env.DB.prepare('SELECT * FROM orders').all(),
-    env.DB.prepare('SELECT * FROM staff_terminations').all(),env.DB.prepare('SELECT * FROM activity ORDER BY id').all()
+    env.DB.prepare('SELECT * FROM staff_terminations').all(),env.DB.prepare('SELECT * FROM activity ORDER BY id').all(),env.DB.prepare('SELECT * FROM payroll_salaries').all(),env.DB.prepare('SELECT * FROM payroll_deductions').all()
    ]);
-   return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results})
+   return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results})
   }
   if(route==='orders'&&method==='GET'){
    if(u.role!=='owner')return fail('عرض جميع الطلبات متاح لرئيس التنفيذ فقط.',403);
