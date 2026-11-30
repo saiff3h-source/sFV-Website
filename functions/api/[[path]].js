@@ -207,7 +207,12 @@ export async function onRequest({request,env}) {
    ]);
    return json({product:'SF V',backup_at:new Date().toISOString(),users:users.results,departments:departments.results,tasks:tasks.results,orders:orders.results,terminations:terminations.results,activity:activity.results,payroll_salaries:salaries.results,payroll_deductions:deductions.results,attendance:attendance.results,leave_requests:leaves.results,finance_entries:finance.results,employee_files:employeeFiles.results,invoices:invoices.results,payroll_payments:payments.results})
   }
-  if(route==='customers'&&sub==='premium'&&method==='POST'){
+  if(route==='customers'&&!sub&&method==='GET'){
+    if(u.role!=='owner')return fail('عرض العملاء متاح لرئيس التنفيذ فقط.',403);
+    const rows=await env.DB.prepare('SELECT c.phone,c.customer_name,c.is_premium,c.updated_at,COUNT(o.id) order_count,MAX(o.created_at) last_order FROM customer_memberships c LEFT JOIN orders o ON o.customer_phone=c.phone GROUP BY c.phone,c.customer_name,c.is_premium,c.updated_at ORDER BY c.updated_at DESC LIMIT 1000').all();
+    return json({customers:rows.results});
+   }
+   if(route==='customers'&&sub==='premium'&&method==='POST'){
    if(u.role!=='owner')return fail('تحويل العملاء إلى مميزين متاح لرئيس التنفيذ فقط.',403);
    const b=await body(request),phone=String(b.phone||'').trim(),name=String(b.name||'').trim();
    if(phone.length<5||phone.length>25||!name||name.length>100||typeof b.premium!=='boolean')return fail('بيانات العميل غير صحيحة.');
