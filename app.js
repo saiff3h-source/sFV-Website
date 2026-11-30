@@ -1,5 +1,5 @@
 
-function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · السعودية'}
+function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · حفر الباطن'}
 updateSFVClock();setInterval(updateSFVClock,1000);
 let me=null, data={};
 const $=id=>document.getElementById(id);
