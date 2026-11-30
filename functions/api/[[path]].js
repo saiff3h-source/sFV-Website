@@ -34,7 +34,7 @@ export async function onRequest({request,env}) {
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(route==='me'&&method==='GET')return json({user:u});
 
-  if(route==='payroll'&&method==='GET'){
+  if(route==='payroll'&&!sub&&method==='GET'){
    if(u.role!=='owner')return fail('إدارة الرواتب متاحة لرئيس التنفيذ فقط.',403);
    const month=new Date().toISOString().slice(0,7);
    const [people,deductions,payments]=await Promise.all([
