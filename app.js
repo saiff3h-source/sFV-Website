@@ -1,3 +1,4 @@
+const $=id=>document.getElementById(id);
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · حفر الباطن'}
 let me=null, data={};
@@ -14,7 +15,6 @@ function mountTurnstile(){
  if(window.turnstile){mountTurnstile();return}
  const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.defer=true;s.onload=()=>{if(window.turnstile)mountTurnstile();else msg('تم تحميل مكتبة التحقق لكن Cloudflare لم يجهزها. حدّث الصفحة.',true)};s.onerror=()=>msg('تعذر تحميل مكتبة Cloudflare Turnstile. تحقق من الاتصال أو من حجب الشبكة للنطاق challenges.cloudflare.com.',true);document.head.appendChild(s);
 })();
-const $=id=>document.getElementById(id);
 updateSFVClock();setInterval(updateSFVClock,1000);
 async function api(path,opts={}){const r=await fetch('/api/'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'تعذر تنفيذ الطلب');return j}
 function msg(t,err=false){$('authMsg').innerHTML='<div class="notice '+(err?'error':'')+'">'+esc(t)+'</div>'}
