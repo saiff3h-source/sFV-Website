@@ -1,5 +1,5 @@
-const json=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
-const fail=(msg,status=400)=>json({error:msg},status);
+export const json=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
+export const fail=(msg,status=400)=>json({error:msg},status);
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const rand=n=>crypto.getRandomValues(new Uint8Array(n));
 export async function hashPassword(password,saltHex){const salt=saltHex?Uint8Array.from(saltHex.match(/../g).map(x=>parseInt(x,16))):rand(16);const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},key,256);return {salt:hex(salt),hash:hex(bits)}}
