@@ -131,7 +131,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='payroll'&&sub==='salary'&&method==='POST'){
    if(u.role!=='owner')return fail('تعديل الرواتب متاح لرئيس التنفيذ فقط.',403);
-   const b=await body(request),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),salary=Number(b.monthly_salary);
+   const b=await body(request),target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role IN ('deputy','manager','assistant_manager','employee')").bind(b.user_id).first(),salary=Number(b.monthly_salary);
    if(!target)return fail('اختر حساباً تابعاً لرئيس التنفيذ.');
    if(!Number.isFinite(salary)||salary<0||salary>1000000)return fail('أدخل راتباً صحيحاً بين 0 و1,000,000 ريال.');
    const now=new Date().toISOString();
@@ -236,7 +236,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='payroll'&&sub==='payment'&&method==='POST'){
    if(u.role!=='owner')return fail('تسجيل صرف الرواتب لرئيس التنفيذ فقط.',403);
-   const b=await body(request),target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),month=String(b.month||'');
+   const b=await body(request),target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role IN ('deputy','manager','assistant_manager','employee')").bind(b.user_id).first(),month=String(b.month||'');
    const amount=Number(b.amount);if(!target||!/^\d{4}-\d{2}$/.test(month)||!Number.isFinite(amount)||amount<=0)return fail('راجع الموظف والشهر والمبلغ.');
    const salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(target.id).first();if(!salary)return fail('حدد الراتب الشهري أولاً.');
    const [deductions,paid]=await Promise.all([env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_deductions WHERE user_id=? AND month=?').bind(target.id,month).first(),env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_payments WHERE user_id=? AND month=?').bind(target.id,month).first()]);
