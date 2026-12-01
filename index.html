@@ -61,6 +61,7 @@ const packages=[
 ];
 let cart=JSON.parse(localStorage.getItem("sfv_cart")||"{}");
 const money=n=>new Intl.NumberFormat("ar-SA").format(n)+" ر.س";
+async function syncPackagePrices(){try{const r=await fetch('/api/prices',{cache:'no-store'});if(!r.ok)return;const d=await r.json();for(const x of d.prices||[]){const p=packages.find(p=>p.id===x.id);if(p&&Number(x.price)>0)p.price=Number(x.price)}renderPackages();syncPackagePrices();if(document.getElementById('cartOverlay')?.classList.contains('open'))renderCart()}catch(e){console.warn('تعذر تحديث الأسعار',e)}}
 function renderPackages(){document.getElementById("packageCards").innerHTML=packages.map((p,i)=>`<article class="card ${i===1?'featured':''}">${i===1?'<span class="tag">اختيار مميز</span>':`<span class="tag">${p.tag}</span>`}<h3>${p.name}</h3><div class="price">${money(p.price)} <small>/ ${p.duration}</small></div><ul>${p.features.map(f=>`<li>${f}</li>`).join("")}</ul><button class="btn" onclick="addToCart('${p.id}')">أضف إلى السلة</button></article>`).join("")}
 function save(){localStorage.setItem("sfv_cart",JSON.stringify(cart));updateCount()}
 function updateCount(){let n=Object.values(cart).reduce((a,b)=>a+b,0);document.getElementById("cartCount").textContent=n;document.getElementById("cartCount2").textContent=n}
