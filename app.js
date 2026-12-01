@@ -178,7 +178,73 @@ function askAdminAssistant(question){
  if(/اقتراح|حسن|تحسين|خطو|ماذا أفعل/.test(q)||lines.length===0){lines.push('اقتراحات إدارية آمنة:','1. ابدأ بالطلبات الجديدة وقيد التنفيذ وحدد أولوياتها.','2. راجع المهام المفتوحة مع المدير المسؤول.','3. طابق القيود المالية مع الإيصالات الفعلية.','4. راجع سجل الرقابة عند وجود تغيير غير متوقع.');}
  lines.push('آخر تحديث للبيانات: '+formatDate(d.loadedAt));$('assistantAnswer').textContent=lines.join('\n');
 }
-function submitAdminAssistantQuestion(){askAdminAssistant($('assistantQuestion').value)}
+let pendingAdminAssistantCommand=null;
+function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
+function parseAdminAssistantCommand(raw){
+ if(me?.role!=='owner')return null;
+ const q=normalizeAssistantDigits(String(raw||'').trim());
+ let m;
+ if((m=q.match(/(?:غيّر|غير|عدل|عدّل)\\s*(?:سعر|أسعار)\\s*(?:باقة\\s*)?(الانطلاقة|التعزيز|الاحترافية|الاحترافى|start|boost|pro)\\s*(?:إلى|الى|بـ?|=)\\s*([0-9]+(?:\\.[0-9]{1,2})?)/i))){
+  const key=/الانطلاقة|start/i.test(m[1])?'start':/التعزيز|boost/i.test(m[1])?'boost':'pro',price=Number(m[2]);
+  if(!Number.isFinite(price)||price<1||price>1000000||Math.round(price*100)!==price*100)return {error:'السعر يجب أن يكون من 1 إلى 1,000,000 ريال وبحد أقصى خانتين عشريتين.'};
+  const names={start:'باقة الانطلاقة',boost:'باقة التعزيز',pro:'الباقة الاحترافية'};
+  return {type:'price',payload:{key,price},description:'تغيير سعر '+names[key]+' إلى '+moneySAR(price)};
+ }
+ if((m=q.match(/(?:اجعل|اجعل|غيّر|غير|عدل|عدّل)\\s*(?:مكافأة الدعوة|نقاط الدعوة)\\s*(?:إلى|الى|بـ?|=)\\s*([0-9]+)/))){
+  const value=Number(m[1]);if(!Number.isInteger(value)||value<1||value>1000)return {error:'مكافأة الدعوة يجب أن تكون بين 1 و1000 نقطة.'};
+  return {type:'referral',payload:{referral_points:value},description:'تغيير مكافأة الدعوة الناجحة إلى '+value+' نقطة'};
+ }
+ if((m=q.match(/(?:اجعل|غيّر|غير|عدل|عدّل)\\s*(?:كل\\s*)?([0-9]+)\\s*نقطة\\s*(?:مقابل|تساوي|=)\\s*خصم\\s*5\\s*%/))){
+  const value=Number(m[1]);if(!Number.isInteger(value)||value<1||value>10000)return {error:'عدد النقاط يجب أن يكون بين 1 و10000.'};
+  return {type:'redemption',payload:{points_per_5_percent:value},description:'تحديد '+value+' نقطة مقابل خصم 5% (والحد الأقصى يبقى 50%)'};
+ }
+ if((m=q.match(/(?:سجل|أضف|اضف)\\s*(إيراد|ايراد|مصروف)\\s*([0-9]+(?:\\.[0-9]{1,2})?)\\s*(?:ريال)?(?:\\s*(?:بعنوان|لـ|عن|وصفه|وصف)\\s*(.+))?/))){
+  const amount=Number(m[2]),description=String(m[3]||'قيد أضيف عبر مساعد الإدارة').trim();
+  if(!Number.isFinite(amount)||amount<=0||amount>100000000)return {error:'المبلغ يجب أن يكون أكبر من صفر ولا يتجاوز 100,000,000 ريال.'};
+  const kind=/مصروف/.test(m[1])?'مصروف':'إيراد',entry_date=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'});
+  return {type:'finance',payload:{kind,amount,description,entry_date},description:'تسجيل '+kind+' بقيمة '+moneySAR(amount)+'، الوصف: '+description+'، بتاريخ '+entry_date};
+ }
+ if((m=q.match(/(?:غيّر|غير|حدّث|حدث)\\s*(?:حالة\\s*)?الطلب\\s+([a-z0-9-]{6,})\\s*(?:إلى|الى)\\s*(جديد|مقبول|قيد التنفيذ|مكتمل|ملغي)/i))){
+  const order=(adminAssistantData?.orders||[]).find(o=>String(o.id)===m[1]||String(o.id).startsWith(m[1]));
+  if(!order)return {error:'لم أجد طلباً بهذا الرقم في البيانات المحمّلة. حدّث البيانات واستخدم معرّف الطلب الظاهر في لوحة الطلبات.'};
+  return {type:'order',payload:{id:order.id,status:m[2]},description:'تغيير حالة طلب '+order.id+' إلى «'+m[2]+'»'};
+ }
+ return null;
+}
+function submitAdminAssistantQuestion(){
+ if(me?.role!=='owner')return;
+ const q=$('assistantQuestion').value.trim();if(!q)return;
+ const command=parseAdminAssistantCommand(q);
+ if(command?.error){pendingAdminAssistantCommand=null;$('assistantAnswer').innerHTML='<div class="notice error">'+esc(command.error)+'</div>';return}
+ if(command){
+  pendingAdminAssistantCommand=command;
+  $('assistantAnswer').innerHTML='<div class="notice"><b>مراجعة الأمر قبل التنفيذ</b><p>'+esc(command.description)+'</p><p>لن يتم تنفيذ أي تغيير قبل ضغطك على زر التأكيد.</p><button type="button" onclick="executeAdminAssistantCommand()">تأكيد وتنفيذ الأمر</button> <button type="button" class="secondary" onclick="cancelAdminAssistantCommand()">إلغاء</button></div>';
+  return;
+ }
+ pendingAdminAssistantCommand=null;askAdminAssistant(q);
+}
+function cancelAdminAssistantCommand(){pendingAdminAssistantCommand=null;$('assistantAnswer').textContent='تم إلغاء الأمر. لم يتم إجراء أي تغيير.'}
+async function executeAdminAssistantCommand(){
+ if(me?.role!=='owner'||!pendingAdminAssistantCommand)return;
+ const command=pendingAdminAssistantCommand;pendingAdminAssistantCommand=null;
+ $('assistantAnswer').textContent='جارٍ تنفيذ الأمر بعد تأكيدك…';
+ try{
+  if(command.type==='price'){
+   const current=await api('prices'),prices=Object.fromEntries(current.prices.map(x=>[x.id,Number(x.price)]));prices[command.payload.key]=command.payload.price;
+   await api('prices',{method:'PUT',body:JSON.stringify({prices})});
+  }else if(command.type==='referral'||command.type==='redemption'){
+   const current=await api('reward-settings');
+   const body={referral_points:command.payload.referral_points??current.referral_points,points_per_5_percent:command.payload.points_per_5_percent??current.points_per_5_percent};
+   await api('reward-settings',{method:'PUT',body:JSON.stringify(body)});
+  }else if(command.type==='finance'){
+   await api('finance',{method:'POST',body:JSON.stringify(command.payload)});
+  }else if(command.type==='order'){
+   await api('orders/'+encodeURIComponent(command.payload.id),{method:'PATCH',body:JSON.stringify({status:command.payload.status})});
+  }
+  $('assistantAnswer').innerHTML='<div class="notice"><b>تم تنفيذ الأمر بنجاح.</b><p>'+esc(command.description)+'</p><p>تم حفظ العملية من خلال صلاحيات الخادم وسجل الرقابة.</p></div>';
+  await refreshAdminAssistant();
+ }catch(e){$('assistantAnswer').innerHTML='<div class="notice error">لم يكتمل التنفيذ: '+esc(e.message)+'</div>'}
+}
 async function logout(){try{await api('logout',{method:'POST'})}finally{location.reload()}}
 document.addEventListener('DOMContentLoaded',()=>{const button=$('authBtn');if(button)button.addEventListener('click',event=>{event.preventDefault();authenticate()});});
 init();
