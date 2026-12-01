@@ -160,6 +160,25 @@ async function setInvoiceStatus(id){try{await api('invoices/'+id,{method:'PATCH'
 async function loadReports(){if(!['owner','deputy'].includes(me?.role))return;try{const r=await api('reports');$('reportsList').innerHTML='<h3>إنجاز المهام</h3>'+r.tasks.map(x=>'<div class="task"><b>'+esc(x.name)+' — '+roleName(x.role)+'</b><p>إجمالي المهام: '+(x.total||0)+' · المكتملة: '+(x.completed||0)+' · المفتوحة: '+(x.open||0)+'</p></div>').join('')+'<h3>متوسط التقييمات</h3>'+r.reviews.map(x=>'<div class="task">'+esc(x.name)+' — '+(x.average?Number(x.average).toFixed(2)+'/5':'لا يوجد تقييم')+' ('+x.count+')</div>').join('')}catch(e){$('reportsList').textContent=e.message}}
 async function loadAudit(){if(!['owner','deputy'].includes(me?.role))return;try{const r=await api('audit');$('auditList').innerHTML=r.records.map(x=>'<div class="task"><b>'+esc(x.user_name||'النظام')+' — '+roleName(x.user_role||'')+'</b><p>'+esc(x.message)+'</p><small>'+esc(formatDate(x.created_at))+'</small></div>').join('')||'<p class="muted">لا توجد عمليات.</p>'}catch(e){$('auditList').textContent=e.message}}
 
+// مساعد إداري محلي يعتمد على بيانات الإدارة ولا ينفذ تغييرات.
+let adminAssistantData=null;
+async function refreshAdminAssistant(){
+ if(me?.role!=='owner')return;
+ const status=$('assistantStatus'),answer=$('assistantAnswer'); status.textContent='جارٍ قراءة ملخصات الإدارة…';
+ try{const results=await Promise.all([api('owner-summary'),api('finance'),api('orders')]);const rows=results[2].orders||[];adminAssistantData={summary:results[0],finance:results[1],orders:rows,loadedAt:new Date().toISOString()};status.textContent='تم تحديث البيانات: '+formatDate(adminAssistantData.loadedAt);answer.textContent='تم تحميل ملخص الشركة والطلبات والمالية. اكتب سؤالك أو اختر أحد الأزرار.'}
+ catch(e){status.textContent='تعذر تحديث البيانات: '+e.message;answer.textContent='تعذر قراءة البيانات. تحقق من اتصال لوحة الإدارة ثم أعد المحاولة.'}
+}
+function askAdminAssistant(question){
+ if(me?.role!=='owner')return;const q=String(question||'').trim();if(!q)return;if(!adminAssistantData){$('assistantAnswer').textContent='يجب تحديث البيانات أولاً.';return}
+ const d=adminAssistantData,s=d.summary||{},f=d.finance||{},tot=f.totals||{},orders=d.orders||[];const countBy=status=>orders.filter(o=>o.status===status).length;const lines=[];
+ if(/مال|رصيد|شركة|مالي|إيراد|مصروف|ملخص|حالة/.test(q)){lines.push('الملخص المالي المسجل:','• رصيد الشركة المحسوب: '+moneySAR(tot.current_balance),'• الإيرادات المسجلة: '+moneySAR(tot.income),'• المصروفات المسجلة: '+moneySAR(tot.expenses),'هذا سجل داخلي وليس رصيداً بنكياً مؤكداً.');}
+ if(/طلب|مبيعات|عميل|بيع|ملخص|حالة/.test(q)){lines.push('ملخص الطلبات:','• إجمالي الطلبات: '+orders.length+' (ملخص النظام: '+(Number(s.orders)||0)+')','• جديدة: '+countBy('جديد')+'، مقبولة: '+countBy('مقبول')+'، قيد التنفيذ: '+countBy('قيد التنفيذ')+'، مكتملة: '+countBy('مكتمل')+'، ملغاة: '+countBy('ملغي'),'• قيمة الطلبات: '+moneySAR(s.order_total)+'، وقيمة المكتمل: '+moneySAR(s.completed_total));if(countBy('جديد')+countBy('قيد التنفيذ')>0)lines.push('اقتراح: راجع الطلبات الجديدة وقيد التنفيذ وحدد مسؤولاً وموعد متابعة.');}
+ if(/مهم|موظف|فريق|إدار|شركة|ملخص|حالة|مهمات|مهام/.test(q)){lines.push('حالة الفريق والمهام:','• الموظفون النشطون: '+(Number(s.employees)||0)+'، المديرون النشطون: '+(Number(s.managers)||0),'• المهام المفتوحة: '+(Number(s.open_tasks)||0)+' من إجمالي '+(Number(s.tasks)||0)+'، والأقسام: '+(Number(s.departments)||0));}
+ if(/احتيال|نقاط|دعوة|خصم/.test(q)){lines.push('مراجعة النقاط والإحالات:','• توجد قواعد تحقق على الخادم، لكن هذا الملخص لا يعرض سجلات كل إحالة ولا يثبت عدم وجود احتيال.','• لا تمنح نقاطاً يدوياً بناءً على رسالة عميل فقط؛ راجع سجل الطلب والإحالة الأصلي.');}
+ if(/اقتراح|حسن|تحسين|خطو|ماذا أفعل/.test(q)||lines.length===0){lines.push('اقتراحات إدارية آمنة:','1. ابدأ بالطلبات الجديدة وقيد التنفيذ وحدد أولوياتها.','2. راجع المهام المفتوحة مع المدير المسؤول.','3. طابق القيود المالية مع الإيصالات الفعلية.','4. راجع سجل الرقابة عند وجود تغيير غير متوقع.');}
+ lines.push('آخر تحديث للبيانات: '+formatDate(d.loadedAt));$('assistantAnswer').textContent=lines.join('\n');
+}
+function submitAdminAssistantQuestion(){askAdminAssistant($('assistantQuestion').value)}
 async function logout(){try{await api('logout',{method:'POST'})}finally{location.reload()}}
 document.addEventListener('DOMContentLoaded',()=>{const button=$('authBtn');if(button)button.addEventListener('click',event=>{event.preventDefault();authenticate()});});
 init();
