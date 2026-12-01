@@ -28,6 +28,9 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS attendance(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,notes TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'قيد المراجعة\',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS finance_entries(id TEXT PRIMARY KEY,kind TEXT NOT NULL,amount REAL NOT NULL,description TEXT NOT NULL,entry_date TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS finance_settings(id INTEGER PRIMARY KEY CHECK(id=1),opening_balance REAL NOT NULL)').run();
+  const financeBase=await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN kind='إيراد' THEN amount ELSE -amount END),0) net FROM finance_entries").first();
+  await env.DB.prepare('INSERT OR IGNORE INTO finance_settings(id,opening_balance) VALUES(1,?)').bind(100-(Number(financeBase?.net)||0)).run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS employee_files(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,reference TEXT,note TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,invoice_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT,description TEXT NOT NULL,amount REAL NOT NULL,status TEXT NOT NULL DEFAULT \'غير مدفوعة\',created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
@@ -244,7 +247,7 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
   if(route==='finance'&&method==='GET'){
    if(u.role!=='owner')return fail('السجلات المالية لرئيس التنفيذ فقط.',403);
    const rows=await env.DB.prepare('SELECT f.*,u.name creator_name FROM finance_entries f LEFT JOIN users u ON u.id=f.created_by ORDER BY f.entry_date DESC,f.created_at DESC LIMIT 500').all();
-   const sums=await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN kind='إيراد' THEN amount ELSE 0 END),0) income,COALESCE(SUM(CASE WHEN kind='مصروف' THEN amount ELSE 0 END),0) expenses FROM finance_entries").first();return json({entries:rows.results,totals:sums})
+   const sums=await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN kind='إيراد' THEN amount ELSE 0 END),0) income,COALESCE(SUM(CASE WHEN kind='مصروف' THEN amount ELSE 0 END),0) expenses FROM finance_entries").first();const base=await env.DB.prepare('SELECT opening_balance FROM finance_settings WHERE id=1').first();return json({entries:rows.results,totals:{...sums,opening_balance:Number(base?.opening_balance)||0,current_balance:(Number(base?.opening_balance)||0)+(Number(sums.income)||0)-(Number(sums.expenses)||0)}})
   }
   if(route==='finance'&&method==='POST'){
    if(u.role!=='owner')return fail('إضافة القيود المالية لرئيس التنفيذ فقط.',403);
