@@ -160,19 +160,53 @@ export async function onRequest({request,env}) {
   }
   if(route==='attendance'&&method==='GET'){
    const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-   let rows;
-   if(['owner','deputy'].includes(u.role))rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(day).all();
-   else if(u.role==='manager')rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
-   else rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 100").bind(u.id,day).all();
-   return json({records:rows.results,own:rows.results.filter(x=>x.user_id===u.id)})
+   let rows,targets=[];
+   if(u.role==='owner'){
+    rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(day).all();
+    targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND role IN ('employee','manager','assistant_manager') AND id<>? ORDER BY role,name").bind(u.id).all()).results;
+   }else if(u.role==='manager'){
+    rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
+    targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND department_id=? AND role IN ('assistant_manager','employee') AND id<>? ORDER BY role,name").bind(u.department_id,u.id).all()).results;
+   }else if(u.role==='assistant_manager'){
+    rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
+    targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND department_id=? AND role='employee' AND id<>? ORDER BY name").bind(u.department_id,u.id).all()).results;
+   }else{
+    rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 100").bind(u.id,day).all();
+   }
+   return json({records:rows.results,own:rows.results.filter(x=>x.user_id===u.id),targets})
   }
   if(route==='attendance'&&method==='POST'){
    const b=await body(request),kind=b.kind;
    if(!['حضور','انصراف'].includes(kind))return fail('نوع تسجيل غير صحيح.');
-   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),last=await env.DB.prepare("SELECT kind FROM attendance WHERE user_id=? AND date(datetime(created_at,'+3 hours'))=? ORDER BY created_at DESC LIMIT 1").bind(u.id,day).first();
+   const targetId=kind==='حضور'?u.id:String(b.user_id||'');
+   if(kind==='انصراف'){
+    if(!['owner','manager','assistant_manager'].includes(u.role))return fail('تسجيل الانصراف الإداري غير متاح لهذا الحساب.',403);
+    if(!targetId||targetId===u.id)return fail('لا يمكنك تسجيل انصرافك بنفسك.',403);
+    const target=await env.DB.prepare('SELECT id,role,department_id,active FROM users WHERE id=?').bind(targetId).first();
+    if(!target||!target.active)return fail('الحساب المحدد غير موجود أو غير نشط.');
+    const allowed=u.role==='owner'
+      ?['employee','manager','assistant_manager'].includes(target.role)
+      :u.role==='manager'
+       ?target.department_id===u.department_id&&['assistant_manager','employee'].includes(target.role)
+       :target.department_id===u.department_id&&target.role==='employee';
+    if(!allowed)return fail('لا تملك صلاحية تسجيل انصراف هذا الحساب.',403);
+   }
+   const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   const last=await env.DB.prepare("SELECT kind FROM attendance WHERE user_id=? AND date(datetime(created_at,'+3 hours'))=? ORDER BY created_at DESC LIMIT 1").bind(targetId,day).first();
    if(kind==='حضور'&&last)return fail('تم تسجيل حركة لهذا اليوم بالفعل.',409);
    if(kind==='انصراف'&&(!last||last.kind!=='حضور'))return fail('يجب تسجيل الحضور أولاً، ولا يمكن تكرار الانصراف.',409);
-   const now=new Date().toISOString();await env.DB.prepare('INSERT INTO attendance(id,user_id,kind,created_at,notes) VALUES(?,?,?,?,?)').bind(id(),u.id,kind,now,String(b.notes||'').slice(0,300)).run();await log(env,u.id,'تسجيل '+kind);return json({ok:true,created_at:now})
+   let now;
+   if(kind==='حضور')now=new Date().toISOString();
+   else{
+    const time=String(b.time||'');
+    if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time))return fail('أدخل وقت الانصراف بشكل صحيح.');
+    now=new Date(day+'T'+time+':00+03:00').toISOString();
+    if(new Date(now).getTime()>Date.now())return fail('لا يمكن تسجيل وقت انصراف في المستقبل.');
+   }
+   const note=kind==='انصراف'?'سجل الانصراف بواسطة: '+u.name:String(b.notes||'').slice(0,300);
+   await env.DB.prepare('INSERT INTO attendance(id,user_id,kind,created_at,notes) VALUES(?,?,?,?,?)').bind(id(),targetId,kind,now,note).run();
+   await log(env,u.id,'تسجيل انصراف '+targetId+' بوقت '+(b.time||''));
+   return json({ok:true,created_at:now})
   }
   if(route==='leaves'&&method==='GET'){
    const rows=u.role==='owner'||u.role==='deputy'?await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 300').all():u.role==='manager'?await env.DB.prepare("SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE u.department_id=? ORDER BY l.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 100').bind(u.id).all();
