@@ -117,14 +117,17 @@ export async function onRequest({request,env}) {
 
 
   if(route==='payroll'&&!sub&&method==='GET'){
-   if(u.role!=='owner')return fail('إدارة الرواتب متاحة لرئيس التنفيذ فقط.',403);
+   if(!['owner','manager'].includes(u.role))return fail('منطقة الخصومات متاحة لرئيس التنفيذ ومدير القسم فقط.',403);
    const month=new Date().toISOString().slice(0,7);
-   const [people,deductions,payments]=await Promise.all([
-    env.DB.prepare("SELECT u.id,u.name,u.role,u.active,s.monthly_salary,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u LEFT JOIN payroll_salaries s ON s.user_id=u.id WHERE u.role IN ('deputy','manager','assistant_manager','employee') ORDER BY CASE u.role WHEN 'deputy' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,u.name").bind(month).all(),
-    env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 300").all(),
-    env.DB.prepare("SELECT p.*,u.name user_name FROM payroll_payments p JOIN users u ON u.id=p.user_id ORDER BY p.paid_at DESC LIMIT 300").all()
-   ]);
-   return json({month,people:people.results,deductions:deductions.results,payments:payments.results})
+   const people=u.role==='owner'
+    ?await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,s.monthly_salary,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u LEFT JOIN payroll_salaries s ON s.user_id=u.id WHERE u.id<>? AND u.role IN ('deputy','manager','assistant_manager','employee') ORDER BY CASE u.role WHEN 'deputy' THEN 0 WHEN 'manager' THEN 1 ELSE 2 END,u.name").bind(month,u.id).all()
+    :await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u WHERE u.department_id=? AND u.id<>? AND u.role IN ('assistant_manager','employee') ORDER BY u.role,u.name").bind(month,u.department_id,u.id).all();
+   const targetIds=people.results.map(p=>p.id);let deductions=[],payments=[];
+   if(targetIds.length){const marks=targetIds.map(()=>'?').join(',');
+    deductions=(await env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id WHERE d.user_id IN ("+marks+") ORDER BY d.created_at DESC LIMIT 300").bind(...targetIds).all()).results;
+    if(u.role==='owner')payments=(await env.DB.prepare("SELECT p.*,u.name user_name FROM payroll_payments p JOIN users u ON u.id=p.user_id WHERE p.user_id IN ("+marks+") ORDER BY p.paid_at DESC LIMIT 300").bind(...targetIds).all()).results;
+   }
+   return json({month,people:people.results,deductions,payments})
   }
   if(route==='payroll'&&sub==='salary'&&method==='POST'){
    if(u.role!=='owner')return fail('تعديل الرواتب متاح لرئيس التنفيذ فقط.',403);
@@ -137,9 +140,13 @@ export async function onRequest({request,env}) {
    return json({ok:true})
   }
   if(route==='payroll'&&sub==='deduction'&&method==='POST'){
-   if(u.role!=='owner')return fail('تنفيذ الخصومات متاح لرئيس التنفيذ فقط.',403);
-   const b=await body(request),target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role IN ('deputy','manager','employee')").bind(b.user_id).first(),amount=Number(b.amount),reason=String(b.reason||'').trim().slice(0,300),basis=String(b.basis||'').trim().slice(0,500);
-   if(!target)return fail('اختر حساباً تابعاً لرئيس التنفيذ.');
+   if(!['owner','manager'].includes(u.role))return fail('تنفيذ الخصومات متاح لرئيس التنفيذ ومدير القسم فقط.',403);
+   const b=await body(request);
+   const target=u.role==='owner'
+    ?await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND id<>? AND role IN ('deputy','manager','assistant_manager','employee')").bind(b.user_id,u.id).first()
+    :await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND department_id=? AND id<>? AND role IN ('assistant_manager','employee')").bind(b.user_id,u.department_id,u.id).first();
+   const amount=Number(b.amount),reason=String(b.reason||'').trim().slice(0,300),basis=String(b.basis||'').trim().slice(0,500);
+   if(!target)return fail('الحساب المستهدف غير مسموح لك بالخصم عليه.');
    if(!Number.isFinite(amount)||amount<=0||amount>1000000)return fail('أدخل مبلغ خصم صحيحاً أكبر من صفر.');
    if(!reason||!basis)return fail('اكتب سبب الخصم والموافقة الخطية أو المسوغ النظامي.');
    const month=new Date().toISOString().slice(0,7),salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(target.id).first();
