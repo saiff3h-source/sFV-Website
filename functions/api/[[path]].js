@@ -67,7 +67,18 @@ export async function onRequest({request,env}) {
    const items=[];let total=0;for(const item of b.items){const p=catalog[item.id],q=Number(item.quantity);if(!p||!Number.isInteger(q)||q<1||q>20)return fail('توجد باقة أو كمية غير صحيحة.');items.push({id:item.id,name:p.name,price:p.price,quantity:q});total+=p.price*q}
    const oid=id(),now=new Date().toISOString(),email=String(b.email||'').trim().toLowerCase();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,customer_email,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(oid,b.name.trim(),b.phone.trim(),email||null,JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
   }
-  const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+     if(route==='order-status'&&method==='GET'){
+    const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('order-status:'+ip);
+    if(await rateBlocked(env,key,10,10*60*1000))return fail('طلبات تحقق كثيرة. انتظر قليلاً ثم حاول مجدداً.',429);
+    await rateFailure(env,key,10,10*60*1000);
+    const orderId=String(url.searchParams.get('id')||'').trim(),phone=String(url.searchParams.get('phone')||'').replace(/[\\s-]/g,'');
+    if(!orderId||orderId.length>80||phone.length<5||phone.length>25)return fail('أدخل رقم الطلب ورقم الهاتف المسجلين عند الطلب.');
+    const order=await env.DB.prepare("SELECT id,customer_name,customer_phone,items_json,total,status,created_at,updated_at FROM orders WHERE id=? AND REPLACE(REPLACE(customer_phone,' ',''),'-','')=?").bind(orderId,phone).first();
+    if(!order)return fail('لم نعثر على طلب مطابق. تحقق من رقم الطلب ورقم الهاتف.',404);
+    let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
+    return json({order:{id:order.id,name:order.customer_name,items,total:order.total,status:order.status,created_at:order.created_at,updated_at:order.updated_at}})
+   }
+const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
   if(route==='me'&&method==='GET')return json({user:u});
   if(route==='notifications'&&method==='GET'){
