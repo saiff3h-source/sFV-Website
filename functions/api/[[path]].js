@@ -23,6 +23,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,actor_id TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
+  const payrollDeductionColumns=await env.DB.prepare('PRAGMA table_info(payroll_deductions)').all();if(!payrollDeductionColumns.results.some(c=>c.name==='deduction_type'))await env.DB.prepare("ALTER TABLE payroll_deductions ADD COLUMN deduction_type TEXT NOT NULL DEFAULT 'fixed'").run();if(!payrollDeductionColumns.results.some(c=>c.name==='percentage'))await env.DB.prepare('ALTER TABLE payroll_deductions ADD COLUMN percentage REAL').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_payments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,month TEXT NOT NULL,amount REAL NOT NULL,paid_at TEXT NOT NULL,note TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS attendance(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,notes TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'قيد المراجعة\',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)').run();
@@ -139,7 +140,7 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
     :await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,COALESCE((SELECT SUM(d.amount) FROM payroll_deductions d WHERE d.user_id=u.id AND d.month=?),0) month_deductions FROM users u WHERE u.department_id=? AND u.id<>? AND u.role IN ('assistant_manager','employee') ORDER BY u.role,u.name").bind(month,u.department_id,u.id).all();
    const targetIds=people.results.map(p=>p.id);let deductions=[],payments=[];
    if(targetIds.length){const marks=targetIds.map(()=>'?').join(',');
-    deductions=(await env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id WHERE d.user_id IN ("+marks+") ORDER BY d.created_at DESC LIMIT 300").bind(...targetIds).all()).results;
+    deductions=(await env.DB.prepare("SELECT d.id,d.user_id,u.name user_name,u.role,d.amount,d.deduction_type,d.percentage,d.reason,d.basis,d.month,d.created_at FROM payroll_deductions d JOIN users u ON u.id=d.user_id WHERE d.user_id IN ("+marks+") ORDER BY d.created_at DESC LIMIT 300").bind(...targetIds).all()).results;
     if(u.role==='owner')payments=(await env.DB.prepare("SELECT p.*,u.name user_name FROM payroll_payments p JOIN users u ON u.id=p.user_id WHERE p.user_id IN ("+marks+") ORDER BY p.paid_at DESC LIMIT 300").bind(...targetIds).all()).results;
    }
    return json({month,people:people.results,deductions,payments})
@@ -160,18 +161,21 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
    const target=u.role==='owner'
     ?await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND id<>? AND role IN ('deputy','manager','assistant_manager','employee')").bind(b.user_id,u.id).first()
     :await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND department_id=? AND id<>? AND role IN ('assistant_manager','employee')").bind(b.user_id,u.department_id,u.id).first();
-   const amount=Number(b.amount),reason=String(b.reason||'').trim().slice(0,300),basis=String(b.basis||'').trim().slice(0,500);
+   const deductionType=b.deduction_type==='percentage'?'percentage':'fixed',reason=String(b.reason||'').trim().slice(0,300),basis=String(b.basis||'').trim().slice(0,500);
    if(!target)return fail('الحساب المستهدف غير مسموح لك بالخصم عليه.');
-   if(!Number.isFinite(amount)||amount<=0||amount>1000000)return fail('أدخل مبلغ خصم صحيحاً أكبر من صفر.');
    if(!reason||!basis)return fail('اكتب سبب الخصم والموافقة الخطية أو المسوغ النظامي.');
    const month=new Date().toISOString().slice(0,7),salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(target.id).first();
-   if(!salary||Number(salary.monthly_salary)<=0)return fail('حدد الراتب الشهري لهذا الحساب أولاً.');
+   const base=Number(salary?.monthly_salary)||0;if(base<=0)return fail('حدد الراتب الشهري لهذا الحساب أولاً.');
+   let amount=0,percentage=null;
+   if(deductionType==='percentage'){percentage=Number(b.percentage);if(!Number.isFinite(percentage)||percentage<=0||percentage>100)return fail('أدخل نسبة خصم أكبر من صفر وحتى 100%.');amount=Math.round((base*percentage/100)*100)/100;}
+   else{amount=Number(b.amount);if(!Number.isFinite(amount)||amount<=0||amount>1000000)return fail('أدخل مبلغ خصم صحيحاً أكبر من صفر.');}
+   if(amount<=0)return fail('قيمة الخصم المحسوبة غير صحيحة.');
    const total=await env.DB.prepare('SELECT COALESCE(SUM(amount),0) total FROM payroll_deductions WHERE user_id=? AND month=?').bind(target.id,month).first();
-   if(Number(total.total)+amount>Number(salary.monthly_salary)*0.5+0.000001)return fail('الخصم يتجاوز الحد الافتراضي 50% من الراتب الشهري لهذا الشهر.');
+   if(Number(total.total)+amount>base*0.5+0.000001)return fail('الخصم يتجاوز الحد الافتراضي 50% من الراتب الشهري لهذا الشهر.');
    const did=id(),now=new Date().toISOString();
-   await env.DB.prepare('INSERT INTO payroll_deductions(id,user_id,amount,reason,basis,month,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(did,target.id,amount,reason,basis,month,u.id,now).run();
-   await log(env,u.id,'تسجيل خصم '+amount+' ريال على '+target.name+' لشهر '+month);
-   return json({ok:true,id:did})
+   await env.DB.prepare('INSERT INTO payroll_deductions(id,user_id,amount,deduction_type,percentage,reason,basis,month,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(did,target.id,amount,deductionType,percentage,reason,basis,month,u.id,now).run();
+   await log(env,u.id,'تسجيل خصم '+amount+' ريال'+(percentage!==null?' بنسبة '+percentage+'%':'')+' على '+target.name+' لشهر '+month);
+   return json({ok:true,id:did,amount,percentage})
   }
   if(route==='attendance'&&method==='GET'){
    const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
