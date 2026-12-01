@@ -6,6 +6,7 @@ const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
+const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
 const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return !['Fri','Sat'].includes(v.weekday)&&Number(v.hour)>=9&&Number(v.hour)<18};
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
@@ -34,7 +35,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_room_members(room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_messages(id TEXT PRIMARY KEY,room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),message_text TEXT,image_data TEXT,created_at TEXT NOT NULL)').run();
-  const orderColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();if(!orderColumns.results.some(c=>c.name==='customer_email'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();
+  const orderColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();if(!orderColumns.results.some(c=>c.name==='customer_email'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();if(!orderColumns.results.some(c=>c.name==='daily_order_no'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN daily_order_no TEXT').run();await env.DB.prepare('CREATE TABLE IF NOT EXISTS daily_order_counters(day_key TEXT PRIMARY KEY,last_number INTEGER NOT NULL CHECK(last_number BETWEEN 1 AND 1000))').run();
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',writeKey=await digest('api-write:'+ip),windowMs=5*60*1000;
@@ -65,7 +66,7 @@ export async function onRequest({request,env}) {
    if(typeof b.name!=='string'||!b.name.trim()||b.name.length>70||typeof b.phone!=='string'||b.phone.trim().length<5||b.phone.length>25)return fail('أدخل الاسم ورقم تواصل صحيحاً.');if(b.email!==undefined&&b.email!==''&&!validEmail(String(b.email).trim()))return fail('أدخل بريداً إلكترونياً صحيحاً.');
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>10)return fail('السلة فارغة أو غير صحيحة.');
    const items=[];let total=0;for(const item of b.items){const p=catalog[item.id],q=Number(item.quantity);if(!p||!Number.isInteger(q)||q<1||q>20)return fail('توجد باقة أو كمية غير صحيحة.');items.push({id:item.id,name:p.name,price:p.price,quantity:q});total+=p.price*q}
-   const oid=id(),now=new Date().toISOString(),email=String(b.email||'').trim().toLowerCase();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,customer_email,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(oid,b.name.trim(),b.phone.trim(),email||null,JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
+   const oid=id(),now=new Date().toISOString(),email=String(b.email||'').trim().toLowerCase(),day=riyadhDay();const counter=await env.DB.prepare('INSERT INTO daily_order_counters(day_key,last_number) VALUES(?,1) ON CONFLICT(day_key) DO UPDATE SET last_number=last_number+1 WHERE last_number<1000 RETURNING last_number').bind(day).first();if(!counter)return fail('وصل عدد الطلبات إلى 1000 طلب لهذا اليوم. يبدأ استقبال الطلبات مجدداً غداً.',429);const displayNo=String(counter.last_number)+'SFV';await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,daily_order_no,customer_name,customer_phone,customer_email,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(oid,displayNo,b.name.trim(),b.phone.trim(),email||null,JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:displayNo,total})
   }
      if(route==='order-status'&&method==='GET'){
     const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('order-status:'+ip);
@@ -73,10 +74,10 @@ export async function onRequest({request,env}) {
     await rateFailure(env,key,10,10*60*1000);
     const orderId=String(url.searchParams.get('id')||'').trim(),phone=String(url.searchParams.get('phone')||'').replace(/[\\s-]/g,'');
     if(!orderId||orderId.length>80||phone.length<5||phone.length>25)return fail('أدخل رقم الطلب ورقم الهاتف المسجلين عند الطلب.');
-    const order=await env.DB.prepare("SELECT id,customer_name,customer_phone,items_json,total,status,created_at,updated_at FROM orders WHERE id=? AND REPLACE(REPLACE(customer_phone,' ',''),'-','')=?").bind(orderId,phone).first();
+    const order=await env.DB.prepare("SELECT id,COALESCE(daily_order_no,id) display_no,customer_name,customer_phone,items_json,total,status,created_at,updated_at FROM orders WHERE (daily_order_no=? OR id=?) AND REPLACE(REPLACE(customer_phone,' ',''),'-','')=? ORDER BY created_at DESC LIMIT 1").bind(orderId,orderId,phone).first();
     if(!order)return fail('لم نعثر على طلب مطابق. تحقق من رقم الطلب ورقم الهاتف.',404);
     let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
-    return json({order:{id:order.id,name:order.customer_name,items,total:order.total,status:order.status,created_at:order.created_at,updated_at:order.updated_at}})
+    return json({order:{id:order.display_no,name:order.customer_name,items,total:order.total,status:order.status,created_at:order.created_at,updated_at:order.updated_at}})
    }
 const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
