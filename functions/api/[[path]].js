@@ -199,7 +199,7 @@ export async function onRequest({request,env}) {
    if(kind==='حضور')now=new Date().toISOString();
    else{
     const time=String(b.time||'');
-    if(!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time))return fail('أدخل وقت الانصراف بشكل صحيح.');
+    const timeParts=time.split(':').map(Number);if(timeParts.length!==2||!Number.isInteger(timeParts[0])||!Number.isInteger(timeParts[1])||timeParts[0]<0||timeParts[0]>23||timeParts[1]<0||timeParts[1]>59)return fail('أدخل وقت الانصراف بشكل صحيح.');
     now=new Date(day+'T'+time+':00+03:00').toISOString();
     if(new Date(now).getTime()>Date.now())return fail('لا يمكن تسجيل وقت انصراف في المستقبل.');
    }
