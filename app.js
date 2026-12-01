@@ -110,7 +110,23 @@ async function setCustomerPremium(button){const phone=button.dataset.phone,email
 
 async function addEmailVip(){if(me?.role!=='owner')return alert('هذه الصلاحية لرئيس التنفيذ فقط.');const name=$('vipCustomerName').value.trim(),email=$('vipCustomerEmail').value.trim().toLowerCase();if(!name||!email||!/^\S+@\S+\.\S+$/.test(email))return alert('أدخل اسم العميل وبريده الإلكتروني بشكل صحيح.');if(!confirm('إضافة '+name+' كعميل VIP بهذا البريد الإلكتروني؟'))return;try{await api('customers/email-premium',{method:'POST',body:JSON.stringify({name,email,premium:true})});$('vipCustomerName').value='';$('vipCustomerEmail').value='';await loadCustomers();await loadOrders();alert('تمت إضافة العميل إلى VIP، وستظهر علامة VS عند مطابقة بريده في الطلبات.')}catch(e){alert(e.message)}}
 async function setEmailVip(button){if(me?.role!=='owner')return;const name=button.dataset.name,email=button.dataset.email,premium=button.dataset.premium==='true';if(!confirm(premium?'تفعيل VIP لهذا العميل؟':'إزالة علامة VIP عن '+name+'؟'))return;try{await api('customers/email-premium',{method:'POST',body:JSON.stringify({name,email,premium})});await loadCustomers();await loadOrders();alert(premium?'تم تفعيل VIP.':'تم إلغاء VIP وإزالة علامة VS.')}catch(e){alert(e.message)}}
-async function updateOrder(id){try{await api('orders/'+id,{method:'PATCH',body:JSON.stringify({status:$('order-status-'+id).value})});await loadOrders()}catch(e){alert(e.message)}}
+async function updateOrder(id){
+ if(me?.role!=='owner')return alert('تعديل طلبات العملاء متاح لرئيس التنفيذ فقط.');
+ const select=$('order-status-'+id);
+ if(!select)return alert('تعذر العثور على حالة الطلب.');
+ const status=select.value;
+ const card=select.closest('.task');
+ const button=card?.querySelector('button[onclick*="updateOrder"]');
+ if(button){button.disabled=true;button.textContent='جارٍ الحفظ…'}
+ try{
+  await api('orders/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});
+  await loadOrders();
+  alert('تم حفظ حالة الطلب بنجاح.');
+ }catch(e){
+  alert(e.message||'تعذر حفظ حالة الطلب. حاول مرة أخرى.');
+  if(button){button.disabled=false;button.textContent='حفظ الحالة'}
+ }
+}
 async function downloadBackup(){if(me?.role!=='owner')return alert('النسخ الاحتياطي خاص برئيس التنفيذ.');try{const b=await api('backup'),blob=new Blob([JSON.stringify(b,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='sfv-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);alert('تم تنزيل نسخة البيانات الاحتياطية. احتفظ بها في مكان آمن.')}catch(e){alert(e.message)}}
 async function cancelTask(id){if(!confirm('هل تريد إلغاء هذه المهمة؟ ستبقى محفوظة في السجل بحالة ملغاة.'))return;try{await api('tasks/'+id+'/cancel',{method:'POST'});alert('تم إلغاء المهمة.');await refresh()}catch(e){alert(e.message)}}
 async function submitReview(){try{await api('reviews',{method:'POST',body:JSON.stringify({user_id:$('reviewUser').value,score:Number($('reviewScore').value),notes:$('reviewNotes').value})});$('reviewNotes').value='';alert('تم حفظ التقييم.');await loadReviews()}catch(e){alert(e.message)}}
