@@ -6,6 +6,7 @@ const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
+const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return !['Fri','Sat'].includes(v.weekday)&&Number(v.hour)>=9&&Number(v.hour)<18};
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
@@ -52,6 +53,7 @@ export async function onRequest({request,env}) {
    const passwordMatch=await checkPassword(typeof b.password==='string'?b.password:'',u?.password_salt||'00000000000000000000000000000000',u?.password_hash||'0'.repeat(64));
    const disabled=u?(!u.active||!!(await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(u.id).first())):true;
    if(!u||disabled||!passwordMatch){await rateFailure(env,comboKey,5,windowMs);await rateFailure(env,ipKey,25,windowMs);return fail('بيانات الدخول غير صحيحة.',401)}
+   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
    await rateClear(env,comboKey);return await issueSession(env,u.id,'تسجيل الدخول')
   }
   if(route==='logout'&&method==='POST'){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(token){const d=await digest(token);await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(d).run()}return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':cookie('',0),'cache-control':'no-store'}})}
@@ -66,6 +68,7 @@ export async function onRequest({request,env}) {
    const oid=id(),now=new Date().toISOString(),email=String(b.email||'').trim().toLowerCase();await env.DB.prepare('INSERT INTO customer_memberships(phone,customer_name,is_premium,updated_at) VALUES(?,?,0,?) ON CONFLICT(phone) DO UPDATE SET customer_name=excluded.customer_name,updated_at=excluded.updated_at').bind(b.phone.trim(),b.name.trim(),now).run();await env.DB.prepare('INSERT INTO orders(id,customer_name,customer_phone,customer_email,items_json,total,notes,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(oid,b.name.trim(),b.phone.trim(),email||null,JSON.stringify(items),total,String(b.notes||'').slice(0,500),'جديد',now,now).run();return json({ok:true,id:oid,total})
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
   if(route==='me'&&method==='GET')return json({user:u});
   if(route==='notifications'&&method==='GET'){
    if(u.role!=='manager')return fail('الإشعارات متاحة لمدير القسم فقط.',403);
