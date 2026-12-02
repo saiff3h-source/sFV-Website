@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 
-function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · حفر الباطن'}
+function updateSFVClock(){const now=new Date();const parts=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).formatToParts(now);const hour=parts.find(p=>p.type==='hour')?.value||'0',minute=parts.find(p=>p.type==='minute')?.value||'00';const time=hour+'.'+minute;const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · حفر الباطن'}
 let me=null, data={};
 updateSFVClock();setInterval(updateSFVClock,1000);
 async function api(path,opts={}){const r=await fetch('/api/'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'تعذر تنفيذ الطلب');return j}
