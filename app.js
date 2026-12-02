@@ -162,6 +162,7 @@ async function loadAudit(){if(!['owner','deputy'].includes(me?.role))return;try{
 
 // مساعد إداري محلي يعتمد على بيانات الإدارة ولا ينفذ تغييرات.
 let adminAssistantData=null;
+let adminAssistantReplyCount=0;
 async function refreshAdminAssistant(){
  if(me?.role!=='owner')return;
  const status=$('assistantStatus'),answer=$('assistantAnswer'); status.textContent='جارٍ قراءة ملخصات الإدارة…';
