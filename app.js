@@ -90,10 +90,10 @@ async function loadOwnerDashboard(){
  if(me?.role!=='owner')return;
  const note=$('odNotes');note.textContent='جارٍ جمع المؤشرات…';
  try{
-  const [s,f,d]=await Promise.all([api('owner-summary'),api('finance'),api('dashboard')]);
-  const tasks=d.tasks||[],done=tasks.filter(t=>t.status==='مكتملة').length,open=tasks.filter(t=>!['مكتملة','ملغاة'].includes(t.status)).length;
+  const [s,f,d,o]=await Promise.all([api('owner-summary'),api('finance'),api('dashboard'),api('orders')]);
+  const tasks=d.tasks||[],open=tasks.filter(t=>!['مكتملة','ملغاة'].includes(t.status)).length,completedOrders=(o.orders||[]).filter(x=>x.status==='مكتمل').length;
   $('odOrders').textContent=Number(s.orders||0).toLocaleString('ar-SA');
-  $('odCompletedOrders').textContent=Number(s.completed_orders||0).toLocaleString('ar-SA');
+  $('odCompletedOrders').textContent=completedOrders.toLocaleString('ar-SA');
   $('odOrderValue').textContent=moneySAR(s.order_total||0);
   $('odStaff').textContent=Number(s.staff||0).toLocaleString('ar-SA');
   $('odTasks').textContent=tasks.length.toLocaleString('ar-SA');$('odOpenTasks').textContent=open.toLocaleString('ar-SA');
