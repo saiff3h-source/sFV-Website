@@ -106,8 +106,8 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
    if(u.role!=='owner')return fail('المساعد الذكي متاح لرئيس التنفيذ فقط.',403);
    if(!env.AI)return fail('لم يتم تفعيل ربط Workers AI في إعدادات Cloudflare بعد.',503);
    const assistantKey=await digest('assistant-chat:'+u.id),assistantWindow=10*60*1000;
-   if(await rateBlocked(env,assistantKey,15,assistantWindow))return fail('وصلت إلى حد الأسئلة المؤقت. انتظر قليلاً ثم حاول مجدداً.',429);
-   await rateFailure(env,assistantKey,15,assistantWindow);
+   if(await rateBlocked(env,assistantKey,30,assistantWindow))return fail('وصلت إلى حد الأسئلة المؤقت. انتظر قليلاً ثم حاول مجدداً.',429);
+   await rateFailure(env,assistantKey,30,assistantWindow);
    const b=await body(request),question=typeof b.question==='string'?b.question.trim().slice(0,500):'';
    if(!question)return fail('اكتب سؤالك أولاً.');
    const [staff,managers,employees,tasks,openTasks,departments,orders,orderStatus,finance,base]=await Promise.all([
@@ -133,7 +133,7 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
     {role:'user',content:'سؤال رئيس التنفيذ: '+question+'\\n\\nملخص بيانات SF V (أرقام مجمعة فقط دون بيانات شخصية):\\n'+JSON.stringify(context)}
    ];
    try{
-    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{messages,max_tokens:420,temperature:0.3});
+    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{messages,max_tokens:360,temperature:0.2});
     const reply=typeof result?.response==='string'?result.response:
       (typeof result?.choices?.[0]?.message?.content==='string'?result.choices[0].message.content:'');
     if(!reply.trim())return fail('لم يصل رد واضح من خدمة الذكاء الاصطناعي. أعد المحاولة.',502);
