@@ -20,6 +20,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS owner_guidance(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),category TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'اقتراح — غير منفذ',created_at TEXT NOT NULL)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,actor_id TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
@@ -102,6 +103,22 @@ export async function onRequest({request,env}) {
 const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
 
+
+  if(route==='owner-guidance'&&['GET','POST'].includes(method)){
+   if(u.role!=='owner')return fail('سجل توجيه الرئيس التنفيذي خاص برئيس التنفيذ فقط.',403);
+   if(method==='GET'){
+    const rows=await env.DB.prepare('SELECT id,category,title,details,status,created_at FROM owner_guidance WHERE owner_id=? ORDER BY created_at DESC LIMIT 200').bind(u.id).all();
+    return json({guidance:rows.results||[]});
+   }
+   const b=await body(request),allowed=['المهام','الأنشطة','أفكار وتطوير','أولويات','ملاحظات'];
+   const category=allowed.includes(b.category)?b.category:'ملاحظات';
+   const title=typeof b.title==='string'?b.title.trim().slice(0,140):'';
+   const details=typeof b.details==='string'?b.details.trim().slice(0,2000):'';
+   if(!title||!details)return fail('اكتب عنوان التوجيه وتفاصيله.');
+   const gid=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO owner_guidance(id,owner_id,category,title,details,status,created_at) VALUES(?,?,?,?,?,?,?)').bind(gid,u.id,category,title,details,'اقتراح — غير منفذ',now).run();
+   return json({ok:true,id:gid,status:'اقتراح — غير منفذ'});
+  }
   if(route==='assistant-chat'&&method==='POST'){
    if(u.role!=='owner')return fail('المساعد الذكي متاح لرئيس التنفيذ فقط.',403);
    if(!env.AI)return fail('لم يتم تفعيل ربط Workers AI في إعدادات Cloudflare بعد.',503);
