@@ -241,7 +241,6 @@ async function askAdminAssistant(question){
  }
 }
 
-let pendingAdminAssistantCommand=null;
 function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
 function parseAdminAssistantCommand(raw){
  if(me?.role!=='owner')return null;
