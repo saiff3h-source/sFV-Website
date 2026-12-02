@@ -14,7 +14,7 @@ async function authenticate(){const button=$('authBtn');if(button){button.disabl
 let notificationTimer=null;
 async function loadNotifications(){if(me?.role!=='manager')return;try{const r=await api('notifications');const box=$('managerNotifications');if(!box)return;box.classList.remove('hidden');$('notificationCount').textContent=String(r.unread_count||0);$('notificationList').innerHTML=(r.notifications||[]).map(n=>'<div class="task"><b>'+esc(n.actor_name||'مساعد المدير')+'</b><p>'+esc(n.message)+'</p><small>'+esc(formatDate(n.created_at))+(n.read_at?' · تمت القراءة':' · جديد')+'</small></div>').join('')||'<p class="muted">لا توجد إشعارات حتى الآن.</p>'}catch(e){const list=$('notificationList');if(list)list.textContent=e.message}}
 async function markNotificationsRead(){try{await api('notifications/read',{method:'POST'});await loadNotifications()}catch(e){alert(e.message)}}
-async function loadApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.name+' · '+roleName(me.role);$('welcome').textContent='مرحباً، '+me.name;$('roleLine').textContent='الدور: '+roleName(me.role)+' | القسم: '+(me.department_name||'كل الأقسام');await refresh();$('pricesTab')?.classList.toggle('hidden',me.role!=='owner');$('rewardsTab')?.classList.toggle('hidden',me.role!=='owner');$('assistantTab')?.classList.toggle('hidden',me.role!=='owner');$('assistant')?.classList.toggle('hidden',me.role!=='owner');if(me.role==='owner'){await loadPrices();await loadRewardSettings();await refreshAdminAssistant()}if(me.role==='manager'){await loadNotifications();if(!notificationTimer)notificationTimer=setInterval(loadNotifications,20000)}else{$('managerNotifications')?.classList.add('hidden')}}
+async function loadApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.name+' · '+roleName(me.role);$('welcome').textContent='مرحباً، '+me.name;$('roleLine').textContent='الدور: '+roleName(me.role)+' | القسم: '+(me.department_name||'كل الأقسام');await refresh();$('pricesTab')?.classList.toggle('hidden',me.role!=='owner');$('rewardsTab')?.classList.toggle('hidden',me.role!=='owner');$('assistantTab')?.classList.toggle('hidden',me.role!=='owner');$('ownerGuidanceTab')?.classList.toggle('hidden',me.role!=='owner');$('assistant')?.classList.toggle('hidden',me.role!=='owner');if(me.role==='owner'){await loadPrices();await loadRewardSettings();await refreshAdminAssistant();await loadOwnerGuidance()}if(me.role==='manager'){await loadNotifications();if(!notificationTimer)notificationTimer=setInterval(loadNotifications,20000)}else{$('managerNotifications')?.classList.add('hidden')}}
 
 let activeChatRoom=null;
 async function loadRooms(){
@@ -60,7 +60,33 @@ async function sendChatMessage(){
  try{let image_data='';if(file)image_data=await compressChatImage(file);await api('rooms/'+activeChatRoom+'/messages',{method:'POST',body:JSON.stringify({message:text,image_data})});$('chatMessageText').value='';$('chatImageFile').value='';await loadChatMessages()}catch(e){alert(e.message)}finally{button.disabled=false;button.textContent='إرسال'}
 }
 
-function showTab(id,b){if(id==='assistant'&&me?.role!=='owner')return;['home','staff','tasks','departments','rooms','orders','prices','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant'].forEach(x=>{const el=$(x);if(el)el.classList.toggle('hidden',x!==id)});document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');if(id==='rooms')loadRooms();if(id==='orders'&&me?.role==='owner')loadOrders();if(id==='prices'&&me?.role==='owner')loadPrices();if(id==='rewardsSettings'&&me?.role==='owner')loadRewardSettings();if(id==='customers'&&me?.role==='owner')loadCustomers();if(id==='attendance')loadAttendance();if(id==='leaves')loadLeaves();if(id==='finance'&&me?.role==='owner')loadFinance();if(id==='files')loadEmployeeFiles();if(id==='invoices'&&me?.role==='owner')loadInvoices();if(id==='reports'&&['owner','deputy'].includes(me?.role))loadReports();if(id==='audit'&&['owner','deputy'].includes(me?.role))loadAudit();if(id==='assistant'&&me?.role==='owner')refreshAdminAssistant()}
+
+async function loadOwnerGuidance(){
+ if(me?.role!=='owner')return;
+ const list=$('ownerGuidanceList');
+ if(list)list.innerHTML='<p class="muted">جارٍ تحميل السجل…</p>';
+ try{
+  const result=await api('owner-guidance');
+  const rows=result.guidance||[];
+  if(!list)return;
+  list.innerHTML=rows.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.title)+'</b><span class="vs-badge">'+esc(x.category)+'</span></div><p>'+esc(x.details).replace(/\n/g,'<br>')+'</p><div class="row"><small>'+esc(formatDate(x.created_at))+'</small><small>'+esc(x.status||'اقتراح — غير منفذ')+'</small></div></article>').join('')||'<p class="muted">لا توجد توجيهات محفوظة حتى الآن.</p>';
+ }catch(e){if(list)list.textContent=e.message}
+}
+async function saveOwnerGuidance(){
+ if(me?.role!=='owner')return;
+ const button=$('ownerGuidanceSave'),message=$('ownerGuidanceMessage');
+ const title=$('ownerGuidanceTitle').value.trim(),details=$('ownerGuidanceDetails').value.trim(),category=$('ownerGuidanceCategory').value;
+ if(!title||!details){message.textContent='أدخل العنوان والتفاصيل أولاً.';return}
+ button.disabled=true;message.textContent='جارٍ حفظ الاقتراح…';
+ try{
+  await api('owner-guidance',{method:'POST',body:JSON.stringify({title,details,category})});
+  $('ownerGuidanceTitle').value='';$('ownerGuidanceDetails').value='';
+  message.textContent='تم حفظه في سجلك كاقتراح فقط، ولم يتم تنفيذ أي إجراء.';
+  await loadOwnerGuidance();
+ }catch(e){message.textContent=e.message}
+ finally{button.disabled=false}
+}
+function showTab(id,b){if(['assistant','ownerGuidance'].includes(id)&&me?.role!=='owner')return;['home','staff','tasks','departments','rooms','orders','prices','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant','ownerGuidance'].forEach(x=>{const el=$(x);if(el)el.classList.toggle('hidden',x!==id)});document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');if(id==='rooms')loadRooms();if(id==='orders'&&me?.role==='owner')loadOrders();if(id==='prices'&&me?.role==='owner')loadPrices();if(id==='rewardsSettings'&&me?.role==='owner')loadRewardSettings();if(id==='customers'&&me?.role==='owner')loadCustomers();if(id==='attendance')loadAttendance();if(id==='leaves')loadLeaves();if(id==='finance'&&me?.role==='owner')loadFinance();if(id==='files')loadEmployeeFiles();if(id==='invoices'&&me?.role==='owner')loadInvoices();if(id==='reports'&&['owner','deputy'].includes(me?.role))loadReports();if(id==='audit'&&['owner','deputy'].includes(me?.role))loadAudit();if(id==='assistant'&&me?.role==='owner')refreshAdminAssistant();if(id==='ownerGuidance'&&me?.role==='owner')loadOwnerGuidance()}
 async function refresh(){try{
  data=await api('dashboard');
  $('staffCount').textContent=data.staff.filter(s=>!s.terminated_at&&s.active).length;
