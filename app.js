@@ -14,7 +14,7 @@ async function authenticate(){const button=$('authBtn');if(button){button.disabl
 let notificationTimer=null;
 async function loadNotifications(){if(me?.role!=='manager')return;try{const r=await api('notifications');const box=$('managerNotifications');if(!box)return;box.classList.remove('hidden');$('notificationCount').textContent=String(r.unread_count||0);$('notificationList').innerHTML=(r.notifications||[]).map(n=>'<div class="task"><b>'+esc(n.actor_name||'مساعد المدير')+'</b><p>'+esc(n.message)+'</p><small>'+esc(formatDate(n.created_at))+(n.read_at?' · تمت القراءة':' · جديد')+'</small></div>').join('')||'<p class="muted">لا توجد إشعارات حتى الآن.</p>'}catch(e){const list=$('notificationList');if(list)list.textContent=e.message}}
 async function markNotificationsRead(){try{await api('notifications/read',{method:'POST'});await loadNotifications()}catch(e){alert(e.message)}}
-async function loadApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.name+' · '+roleName(me.role);$('welcome').textContent='مرحباً، '+me.name;$('roleLine').textContent='الدور: '+roleName(me.role)+' | القسم: '+(me.department_name||'كل الأقسام');await refresh();$('pricesTab')?.classList.toggle('hidden',me.role!=='owner');$('rewardsTab')?.classList.toggle('hidden',me.role!=='owner');$('assistantTab')?.classList.toggle('hidden',me.role!=='owner');$('ownerGuidanceTab')?.classList.toggle('hidden',me.role!=='owner');$('ownerDashboardTab')?.classList.toggle('hidden',me.role!=='owner');$('staffMonitorTab')?.classList.toggle('hidden',me.role!=='owner');$('assistant')?.classList.toggle('hidden',me.role!=='owner');if(me.role==='owner'){await loadPrices();await loadRewardSettings();await refreshAdminAssistant();await loadOwnerGuidance()}if(me.role==='manager'){await loadNotifications();if(!notificationTimer)notificationTimer=setInterval(loadNotifications,20000)}else{$('managerNotifications')?.classList.add('hidden')}}
+async function loadApp(){$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('who').textContent=me.name+' · '+roleName(me.role);$('welcome').textContent='مرحباً، '+me.name;$('roleLine').textContent='الدور: '+roleName(me.role)+' | القسم: '+(me.department_name||'كل الأقسام');await refresh();$('pricesTab')?.classList.toggle('hidden',me.role!=='owner');$('rewardsTab')?.classList.toggle('hidden',me.role!=='owner');$('assistantTab')?.classList.toggle('hidden',me.role!=='owner');$('ownerGuidanceTab')?.classList.toggle('hidden',me.role!=='owner');$('ownerDashboardTab')?.classList.toggle('hidden',me.role!=='owner');$('staffMonitorTab')?.classList.toggle('hidden',me.role!=='owner');$('assistant')?.classList.toggle('hidden',me.role!=='owner');if(me.role==='owner'){await loadPrices();await loadRewardSettings();await refreshAdminAssistant();await loadOwnerGuidance();await loadDelegation()}if(me.role==='manager'){await loadNotifications();if(!notificationTimer)notificationTimer=setInterval(loadNotifications,20000)}else{$('managerNotifications')?.classList.add('hidden')}}
 
 let activeChatRoom=null;
 async function loadRooms(){
@@ -61,6 +61,28 @@ async function sendChatMessage(){
 }
 
 
+async function loadDelegation(){
+ if(me?.role!=='owner')return;
+ const status=$('delegationStatus');if(status)status.textContent='جارٍ تحميل حالة الإنابة…';
+ try{
+  const r=await api('delegation'),select=$('delegationDeputy');
+  if(select)select.innerHTML='<option value="">اختر نائب الرئيس التنفيذي</option>'+(r.deputies||[]).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('');
+  if(r.delegation?.active){
+   if(select)select.value=r.delegation.deputy_id;
+   if(status)status.textContent='الإنابة مفعّلة حالياً للنائب: '+(r.delegation.deputy_name||'غير محدد')+' · بدأت: '+formatDate(r.delegation.started_at);
+  }else if(status)status.textContent='لا توجد إنابة يدوية مفعّلة حالياً.'+(r.delegation?.ended_at?' آخر إنهاء: '+formatDate(r.delegation.ended_at):'');
+ }catch(e){if(status)status.textContent='تعذر تحميل حالة الإنابة: '+e.message}
+}
+async function setDelegation(action){
+ if(me?.role!=='owner')return;
+ const status=$('delegationStatus'),deputy_id=$('delegationDeputy')?.value||'';
+ if(action==='activate'&&!deputy_id){if(status)status.textContent='اختر نائب الرئيس التنفيذي أولاً.';return}
+ try{
+  const r=await api('delegation',{method:'POST',body:JSON.stringify({action,deputy_id})});
+  if(status)status.textContent=r.active?'تم تفعيل سجل الإنابة للنائب '+r.deputy_name+'.':'تم إنهاء الإنابة اليدوية.';
+  await loadDelegation();
+ }catch(e){if(status)status.textContent='تعذر تنفيذ الإجراء: '+e.message}
+}
 async function loadOwnerGuidance(){
  if(me?.role!=='owner')return;
  const list=$('ownerGuidanceList');
