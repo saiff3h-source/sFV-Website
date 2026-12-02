@@ -8,6 +8,48 @@ const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastI
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
 const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
 const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return !['Fri','Sat'].includes(v.weekday)&&Number(v.hour)>=9&&Number(v.hour)<18};
+async function createSecurityBackup(env,reason){
+ if(!env.BACKUPS||!env.BACKUP_ENCRYPTION_KEY||!env.RESEND_API_KEY||!env.ALERT_FROM)throw new Error('Security backup storage or notification is not configured');
+ let raw;try{raw=Uint8Array.from(atob(env.BACKUP_ENCRYPTION_KEY),c=>c.charCodeAt(0))}catch{throw new Error('Invalid backup encryption key')}
+ if(raw.length!==32)throw new Error('Backup encryption key must be 32 bytes (base64)');
+ const tables=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()).results||[];
+ const excluded=new Set(['sessions','security_rate_limits']);
+ const backup={format:'SFV-ENCRYPTED-DB-BACKUP-V1',created_at:new Date().toISOString(),reason,tables:{}};
+ let total=0;
+ for(const item of tables){
+  const name=String(item.name||'');if(!name||excluded.has(name))continue;
+  const safeName='"'+name.replace(/"/g,'""')+'"';
+  const rows=[];let offset=0;
+  while(true){
+   const page=await env.DB.prepare('SELECT * FROM '+safeName+' LIMIT 500 OFFSET ?').bind(offset).all();
+   const batch=page.results||[];rows.push(...batch);total+=batch.length;offset+=batch.length;
+   if(total>25000)throw new Error('Backup row safety limit exceeded; no partial backup saved');
+   if(batch.length<500)break;
+  }
+  backup.tables[name]=rows;
+ }
+ const plain=new TextEncoder().encode(JSON.stringify(backup));
+ if(plain.byteLength>20*1024*1024)throw new Error('Backup exceeds 20 MB safety limit; no partial backup saved');
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const key=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['encrypt']);
+ const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain));
+ const payload=new Uint8Array(iv.length+encrypted.length);payload.set(iv);payload.set(encrypted,iv.length);
+ const stamp=new Date().toISOString().replace(/[:.]/g,'-'),objectKey='security-backups/'+stamp+'-'+crypto.randomUUID()+'.sfvenc';
+ await env.BACKUPS.put(objectKey,payload,{httpMetadata:{contentType:'application/octet-stream'},customMetadata:{format:'SFV-AES-256-GCM',reason:String(reason).slice(0,80),createdAt:new Date().toISOString()}});
+ const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{'authorization':'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:['saiff3h@gmail.com'],subject:'تنبيه أمني – مشروع SF V',text:'تم إنشاء نسخة احتياطية مشفرة لمشروع SF V بعد رصد حدث أمني.\nالسبب: '+String(reason).slice(0,100)+'\nوقت الحادث: '+new Date().toISOString()+'\nمعرّف النسخة: '+objectKey+'\nلم يتم إرسال بيانات العملاء أو كلمات المرور بالبريد. راجع لوحة Cloudflare للتحقق من الحادث.'})});
+ if(!mail.ok)throw new Error('Backup stored, but email notification failed: '+mail.status);
+ return {backup_id:objectKey,rows:total,encrypted:true,email_notified:true};
+}
+async function triggerSecurityBackup(env,reason){
+ try{
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_incidents(id TEXT PRIMARY KEY,reason TEXT NOT NULL,created_at TEXT NOT NULL,backup_key TEXT,status TEXT NOT NULL)').run();
+  const recent=await env.DB.prepare("SELECT id FROM security_incidents WHERE reason=? AND created_at>? ORDER BY created_at DESC LIMIT 1").bind(reason,new Date(Date.now()-30*60*1000).toISOString()).first();
+  if(recent)return;
+  const result=await createSecurityBackup(env,reason);
+  await env.DB.prepare('INSERT INTO security_incidents(id,reason,created_at,backup_key,status) VALUES(?,?,?,?,?)').bind(id(),reason,new Date().toISOString(),result.backup_id,'backup_and_alert_sent').run();
+ }catch(e){console.error('SFV security backup/alert failed:',e?.message||e)}
+}
+
 export async function onRequest({request,env}) {
  if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
  if(!['GET','HEAD','OPTIONS'].includes(request.method)){
@@ -93,7 +135,7 @@ export async function onRequest({request,env}) {
   if(route==='setup'&&method==='POST'){const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('setup:'+ip);if(await rateBlocked(env,key,3,60*60*1000))return fail('تم إيقاف محاولات الإعداد مؤقتاً. حاول بعد ساعة.',429);await rateFailure(env,key,3,60*60*1000);await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_single_owner ON users(role) WHERE role='owner'").run();const b=await body(request);if(!validEmail(b.email)||!passwordOK(b.password)||!b.name)return fail('أدخل الاسم والبريد وكلمة مرور من 12 خانة على الأقل.');const count=await env.DB.prepare('SELECT COUNT(*) n FROM users').first();if(count.n)return fail('تم إعداد النظام مسبقاً.',403);let p;try{p=await hashPassword(b.password)}catch(e){console.error('SFV owner password hashing failed:',e?.stack||e);return fail('تعذر تجهيز كلمة المرور على الخادم. رمز التشخيص: '+(e?.name||'unknown')+'.',500)}const uid=id();await env.DB.prepare('INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,?,1,?)').bind(uid,b.name,b.email.toLowerCase(),p.salt,p.hash,'owner',new Date().toISOString()).run();return await issueSession(env,uid,'إنشاء حساب رئيس التنفيذ')}
   if(route==='login'&&method==='POST'){
    const b=await body(request),ip=request.headers.get('CF-Connecting-IP')||'unknown',email=typeof b.email==='string'?b.email.trim().toLowerCase().slice(0,160):'',comboKey=await digest('login:'+ip+':'+email),ipKey=await digest('login-ip:'+ip),windowMs=15*60*1000;
-   if(await rateBlocked(env,comboKey,5,windowMs)||await rateBlocked(env,ipKey,25,windowMs))return fail('محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.',429);
+   if(await rateBlocked(env,comboKey,5,windowMs)||await rateBlocked(env,ipKey,25,windowMs)){await triggerSecurityBackup(env,'login_rate_limit');return fail('محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.',429);}
    
    const valid=validEmail(email)&&typeof b.password==='string'&&b.password.length<=128;
    const u=valid?await env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first():null;
@@ -136,6 +178,11 @@ export async function onRequest({request,env}) {
     return json({order:{id:order.display_no,name:order.customer_name,items,total:order.total,status:order.status,created_at:order.created_at,updated_at:order.updated_at}})
    }
 const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  if(route==='security-backup'&&method==='POST'){
+   if(u.role!=='owner')return fail('إنشاء النسخ الأمنية متاح للرئيس التنفيذي فقط.',403);
+   try{const result=await createSecurityBackup(env,'owner_manual_backup');await log(env,u.id,'إنشاء نسخة احتياطية أمنية مشفرة');return json({ok:true,...result})}
+   catch(e){console.error('SFV manual security backup failed:',e?.message||e);return fail('لم تكتمل النسخة الاحتياطية. تأكد من إعداد مساحة النسخ ومفتاح التشفير والبريد.',503)}
+  }
   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
 
 
