@@ -21,6 +21,7 @@ export async function onRequest({request,env}) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS owner_guidance(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),category TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'اقتراح — غير منفذ',created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ceo_delegation(id INTEGER PRIMARY KEY CHECK(id=1),owner_id TEXT NOT NULL REFERENCES users(id),deputy_id TEXT NOT NULL REFERENCES users(id),active INTEGER NOT NULL DEFAULT 0,started_at TEXT,ended_at TEXT,updated_at TEXT NOT NULL)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,actor_id TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
@@ -107,6 +108,32 @@ const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل ا
   if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
 
 
+  if(route==='delegation'&&['GET','POST'].includes(method)){
+   if(u.role!=='owner')return fail('إدارة الإنابة اليدوية خاصة برئيس التنفيذ فقط.',403);
+   if(method==='GET'){
+    const [state,deputies]=await Promise.all([
+     env.DB.prepare('SELECT d.active,d.started_at,d.ended_at,d.updated_at,u.id deputy_id,u.name deputy_name FROM ceo_delegation d JOIN users u ON u.id=d.deputy_id WHERE d.id=1 AND d.owner_id=?').bind(u.id).first(),
+     env.DB.prepare("SELECT id,name FROM users WHERE role='deputy_ceo' AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations) ORDER BY name").all()
+    ]);
+    return json({delegation:state||null,deputies:deputies.results||[]});
+   }
+   const b=await body(request),action=String(b.action||'');
+   if(action==='activate'){
+    const target=await env.DB.prepare("SELECT id,name FROM users WHERE id=? AND role='deputy_ceo' AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations)").bind(String(b.deputy_id||'')).first();
+    if(!target)return fail('اختر نائب رئيس تنفيذي نشطاً وغير مفصول.',400);
+    const now=new Date().toISOString();
+    await env.DB.prepare('INSERT INTO ceo_delegation(id,owner_id,deputy_id,active,started_at,ended_at,updated_at) VALUES(1,?,?,1,?,NULL,?) ON CONFLICT(id) DO UPDATE SET owner_id=excluded.owner_id,deputy_id=excluded.deputy_id,active=1,started_at=excluded.started_at,ended_at=NULL,updated_at=excluded.updated_at').bind(u.id,target.id,now,now).run();
+    await log(env,u.id,'تفعيل الإنابة اليدوية لنائب الرئيس التنفيذي: '+target.name);
+    return json({ok:true,active:true,deputy_name:target.name,updated_at:now});
+   }
+   if(action==='deactivate'){
+    const now=new Date().toISOString();
+    await env.DB.prepare('UPDATE ceo_delegation SET active=0,ended_at=?,updated_at=? WHERE id=1 AND owner_id=?').bind(now,now,u.id).run();
+    await log(env,u.id,'إنهاء الإنابة اليدوية');
+    return json({ok:true,active:false,updated_at:now});
+   }
+   return fail('الإجراء غير معروف.');
+  }
   if(route==='owner-guidance'&&['GET','POST'].includes(method)){
    if(u.role!=='owner')return fail('سجل توجيه الرئيس التنفيذي خاص برئيس التنفيذ فقط.',403);
    if(method==='GET'){
