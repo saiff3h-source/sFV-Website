@@ -107,20 +107,26 @@ async function loadStaffMonitor(){
  if(me?.role!=='owner')return;
  $('smTasks').textContent='جارٍ تحميل المهام…';
  try{
-  const [d,r]=await Promise.all([api('dashboard'),api('reports')]);
-  staffMonitorData={dashboard:d,reports:r,loadedAt:new Date().toISOString()};
+  const [d,r,o]=await Promise.all([api('dashboard'),api('reports'),api('orders')]);
+  staffMonitorData={dashboard:d,reports:r,orders:o.orders||[],loadedAt:new Date().toISOString()};
   renderStaffMonitor();
  }catch(e){$('smTasks').textContent='تعذر تحميل المتابعة: '+e.message}
 }
 function renderStaffMonitor(){
  if(me?.role!=='owner'||!staffMonitorData)return;
- const d=staffMonitorData.dashboard,tasks=d.tasks||[],staff=(d.staff||[]).filter(x=>x.active&&!x.terminated_at&&x.role!=='owner'),reviews=staffMonitorData.reports.tasks||[];
+ const d=staffMonitorData.dashboard,tasks=d.tasks||[],orders=staffMonitorData.orders||[],staff=(d.staff||[]).filter(x=>x.active&&!x.terminated_at&&x.role!=='owner'),reviews=staffMonitorData.reports.tasks||[];
  const done=tasks.filter(t=>t.status==='مكتملة').length,open=tasks.filter(t=>!['مكتملة','ملغاة'].includes(t.status)).length;
+ const cutoff=Date.now()-48*60*60*1000;
+ const lateTasks=tasks.filter(t=>!['مكتملة','ملغاة'].includes(t.status)&&t.created_at&&Date.parse(t.created_at)<cutoff);
+ const lateOrders=orders.filter(o=>!['مكتمل','ملغي'].includes(o.status)&&o.created_at&&Date.parse(o.created_at)<cutoff);
  $('smStaff').textContent=staff.length.toLocaleString('ar-SA');$('smDone').textContent=done.toLocaleString('ar-SA');$('smOpen').textContent=open.toLocaleString('ar-SA');
+ $('smLateTasks').textContent=lateTasks.length.toLocaleString('ar-SA');$('smLateOrders').textContent=lateOrders.length.toLocaleString('ar-SA');
+ $('smLateTaskList').innerHTML=lateTasks.map(t=>'<div class="task"><b>'+esc(t.title||'مهمة دون عنوان')+'</b><p>المسؤول: '+esc(t.assignee_name||'غير محدد')+' · الحالة: '+esc(t.status||'—')+'</p><small>تاريخ الإسناد: '+esc(formatDate(t.created_at))+'</small></div>').join('')||'<p class="muted">لا توجد مهام تجاوزت 48 ساعة.</p>';
+ $('smLateOrderList').innerHTML=lateOrders.map(o=>'<div class="task"><div class="section-title"><b>طلب '+esc(o.daily_order_no||String(o.id).slice(0,8))+' — '+esc(o.customer_name||'عميل')+'</b><b>'+moneySAR(o.total)+'</b></div><p>الحالة: '+esc(o.status||'—')+'</p><small>تاريخ الطلب: '+esc(formatDate(o.created_at))+' · آخر تحديث: '+esc(formatDate(o.updated_at))+'</small></div>').join('')||'<p class="muted">لا توجد طلبات تجاوزت 48 ساعة دون اكتمال.</p>';
  const filter=$('smFilter')?.value||'all',filtered=tasks.filter(t=>filter==='all'||t.status===filter);
  $('smTasks').innerHTML=filtered.map(t=>'<div class="task"><b>'+esc(t.title||'مهمة دون عنوان')+'</b><p>المسؤول: '+esc(t.assignee_name||'غير محدد')+' · الحالة: <b>'+esc(t.status||'—')+'</b></p><small>تاريخ الإسناد: '+esc(formatDate(t.created_at))+'</small>'+(t.description?'<p>'+esc(t.description)+'</p>':'')+'</div>').join('')||'<p class="muted">لا توجد مهام بهذه الحالة.</p>';
  $('smPeople').innerHTML=staff.map(p=>{const q=reviews.find(x=>x.id===p.id)||{},total=Number(q.total)||0,completed=Number(q.completed)||0,openCount=Number(q.open)||0;return '<div class="task"><b>'+esc(p.name)+'</b> — '+esc(roleName(p.role))+'<p>المهام: '+total+' · المكتملة: '+completed+' · المفتوحة: '+openCount+'</p><small>'+esc(p.department_name||'دون قسم محدد')+'</small></div>'}).join('')||'<p class="muted">لا يوجد أعضاء فريق نشطون.</p>';
- $('smUpdated').textContent='آخر تحديث: '+formatDate(staffMonitorData.loadedAt);
+ $('smUpdated').textContent='آخر تحديث: '+formatDate(staffMonitorData.loadedAt)+' · يعتبر التأخير بعد 48 ساعة من الإنشاء للمهام والطلبات غير المكتملة.';
 }
 
 function showTab(id,b){if(['assistant','ownerGuidance','ownerDashboard','staffMonitor'].includes(id)&&me?.role!=='owner')return;['home','staff','tasks','departments','rooms','orders','prices','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant','ownerGuidance','ownerDashboard','staffMonitor'].forEach(x=>{const el=$(x);if(el)el.classList.toggle('hidden',x!==id)});document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));if(b)b.classList.add('active');if(id==='rooms')loadRooms();if(id==='orders'&&me?.role==='owner')loadOrders();if(id==='prices'&&me?.role==='owner')loadPrices();if(id==='rewardsSettings'&&me?.role==='owner')loadRewardSettings();if(id==='customers'&&me?.role==='owner')loadCustomers();if(id==='attendance')loadAttendance();if(id==='leaves')loadLeaves();if(id==='finance'&&me?.role==='owner')loadFinance();if(id==='files')loadEmployeeFiles();if(id==='invoices'&&me?.role==='owner')loadInvoices();if(id==='reports'&&['owner','deputy'].includes(me?.role))loadReports();if(id==='audit'&&['owner','deputy'].includes(me?.role))loadAudit();if(id==='assistant'&&me?.role==='owner')refreshAdminAssistant();if(id==='ownerGuidance'&&me?.role==='owner')loadOwnerGuidance();if(id==='ownerDashboard'&&me?.role==='owner')loadOwnerDashboard();if(id==='staffMonitor'&&me?.role==='owner')loadStaffMonitor()}
