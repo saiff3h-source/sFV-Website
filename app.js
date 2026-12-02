@@ -230,14 +230,15 @@ async function askAdminAssistant(question){
  if(me?.role!=='owner')return;
  const q=String(question||'').trim();if(!q)return;
  const answer=$('assistantAnswer'),status=$('assistantStatus');
- answer.textContent='أحاول الحصول على إجابة ذكية…';
+ // اعرض تحليلاً فورياً من البيانات المحمّلة، ثم استبدله بإجابة الذكاء الاصطناعي عند وصولها.
+ askAdminAssistantLocal(q);
+ if(status)status.textContent='إجابة فورية — جارٍ تحسينها بالذكاء الاصطناعي…';
  try{
   const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q})});
-  answer.textContent=result.reply||'لم يصل رد واضح.';
-  if(status)status.textContent='مساعد SF V الذكي · '+(result.model||'Cloudflare Workers AI');
+  if(result.reply)answer.textContent=result.reply;
+  if(status)status.textContent='مساعد SF V الذكي · '+(result.model||'Workers AI');
  }catch(e){
-  if(status)status.textContent='المساعد الذكي غير متاح حالياً؛ تم استخدام المساعد المجاني الأساسي.';
-  askAdminAssistantLocal(q);
+  if(status)status.textContent='الإجابة الأساسية جاهزة؛ الذكاء الاصطناعي غير متاح مؤقتاً.';
  }
 }
 
