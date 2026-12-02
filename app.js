@@ -168,15 +168,63 @@ async function refreshAdminAssistant(){
  try{const results=await Promise.all([api('owner-summary'),api('finance'),api('orders')]);const rows=results[2].orders||[];adminAssistantData={summary:results[0],finance:results[1],orders:rows,loadedAt:new Date().toISOString()};status.textContent='تم تحديث البيانات: '+formatDate(adminAssistantData.loadedAt);answer.textContent='تم تحميل ملخص الشركة والطلبات والمالية. اكتب سؤالك أو اختر أحد الأزرار.'}
  catch(e){status.textContent='تعذر تحديث البيانات: '+e.message;answer.textContent='تعذر قراءة البيانات. تحقق من اتصال لوحة الإدارة ثم أعد المحاولة.'}
 }
+let adminAssistantReplyCount=0;
 function askAdminAssistant(question){
- if(me?.role!=='owner')return;const q=String(question||'').trim();if(!q)return;if(!adminAssistantData){$('assistantAnswer').textContent='يجب تحديث البيانات أولاً.';return}
- const d=adminAssistantData,s=d.summary||{},f=d.finance||{},tot=f.totals||{},orders=d.orders||[];const countBy=status=>orders.filter(o=>o.status===status).length;const lines=[];
- if(/مال|رصيد|شركة|مالي|إيراد|مصروف|ملخص|حالة/.test(q)){lines.push('الملخص المالي المسجل:','• رصيد الشركة المحسوب: '+moneySAR(tot.current_balance),'• الإيرادات المسجلة: '+moneySAR(tot.income),'• المصروفات المسجلة: '+moneySAR(tot.expenses),'هذا سجل داخلي وليس رصيداً بنكياً مؤكداً.');}
- if(/طلب|مبيعات|عميل|بيع|ملخص|حالة/.test(q)){lines.push('ملخص الطلبات:','• إجمالي الطلبات: '+orders.length+' (ملخص النظام: '+(Number(s.orders)||0)+')','• جديدة: '+countBy('جديد')+'، مقبولة: '+countBy('مقبول')+'، قيد التنفيذ: '+countBy('قيد التنفيذ')+'، مكتملة: '+countBy('مكتمل')+'، ملغاة: '+countBy('ملغي'),'• قيمة الطلبات: '+moneySAR(s.order_total)+'، وقيمة المكتمل: '+moneySAR(s.completed_total));if(countBy('جديد')+countBy('قيد التنفيذ')>0)lines.push('اقتراح: راجع الطلبات الجديدة وقيد التنفيذ وحدد مسؤولاً وموعد متابعة.');}
- if(/مهم|موظف|فريق|إدار|شركة|ملخص|حالة|مهمات|مهام/.test(q)){lines.push('حالة الفريق والمهام:','• الموظفون النشطون: '+(Number(s.employees)||0)+'، المديرون النشطون: '+(Number(s.managers)||0),'• المهام المفتوحة: '+(Number(s.open_tasks)||0)+' من إجمالي '+(Number(s.tasks)||0)+'، والأقسام: '+(Number(s.departments)||0));}
- if(/احتيال|نقاط|دعوة|خصم/.test(q)){lines.push('مراجعة النقاط والإحالات:','• توجد قواعد تحقق على الخادم، لكن هذا الملخص لا يعرض سجلات كل إحالة ولا يثبت عدم وجود احتيال.','• لا تمنح نقاطاً يدوياً بناءً على رسالة عميل فقط؛ راجع سجل الطلب والإحالة الأصلي.');}
- if(/اقتراح|حسن|تحسين|خطو|ماذا أفعل/.test(q)||lines.length===0){lines.push('اقتراحات إدارية آمنة:','1. ابدأ بالطلبات الجديدة وقيد التنفيذ وحدد أولوياتها.','2. راجع المهام المفتوحة مع المدير المسؤول.','3. طابق القيود المالية مع الإيصالات الفعلية.','4. راجع سجل الرقابة عند وجود تغيير غير متوقع.');}
- lines.push('آخر تحديث للبيانات: '+formatDate(d.loadedAt));$('assistantAnswer').textContent=lines.join('\n');
+ if(me?.role!=='owner')return;
+ const q=String(question||'').trim();
+ if(!q)return;
+ if(!adminAssistantData){$('assistantAnswer').textContent='حدّث بيانات الإدارة أولاً حتى أجيبك بأرقام حديثة.';return}
+ const d=adminAssistantData,s=d.summary||{},f=d.finance||{},tot=f.totals||{},orders=d.orders||[];
+ const countBy=status=>orders.filter(o=>o.status===status).length;
+ const lines=[];
+ const openings=[
+  'راجعت البيانات المتاحة، وهذه خلاصة ما وجدته:',
+  'بناءً على آخر تحديث للوحة الإدارة:',
+  'إليك الإجابة مرتبة حسب موضوع سؤالك:',
+  'فحصت ملخص SF V، وهذه أهم النقاط:'
+ ];
+ const closings=[
+  'إذا أردت قراراً عملياً، ابدأ بالنقطة التي تحتاج متابعة اليوم.',
+  'هذه قراءة للبيانات المسجلة فقط؛ راجع السجلات الأصلية قبل أي قرار مالي.',
+  'يمكنك طلب تحليل قسم محدد للحصول على تفاصيل أكثر.',
+  'الأرقام مرتبطة بآخر تحديث ظاهر أدناه، وليست بيانات لحظية.'
+ ];
+ adminAssistantReplyCount++;
+ const intro=openings[(adminAssistantReplyCount-1)%openings.length];
+ if(/مال|رصيد|شركة|مالي|إيراد|ايراد|مصروف|ميزاني|دخل|ربح|خسار|ملخص|حالة/.test(q)){
+  lines.push('الوضع المالي:', '• الرصيد المحسوب: '+moneySAR(tot.current_balance),
+   '• الإيرادات المسجلة: '+moneySAR(tot.income),
+   '• المصروفات المسجلة: '+moneySAR(tot.expenses),
+   'ملاحظة: هذا مجموع القيود الداخلية، وليس رصيداً بنكياً مؤكداً.');
+ }
+ if(/طلب|مبيعات|عميل|بيع|شراء|باقة|ملخص|حالة/.test(q)){
+  lines.push('الطلبات والعملاء:',
+   '• عدد الطلبات المحمّلة: '+orders.length+'، وملخص النظام: '+(Number(s.orders)||0),
+   '• جديدة: '+countBy('جديد')+' | مقبولة: '+countBy('مقبول')+' | قيد التنفيذ: '+countBy('قيد التنفيذ'),
+   '• مكتملة: '+countBy('مكتمل')+' | ملغاة: '+countBy('ملغي'),
+   '• القيمة الإجمالية: '+moneySAR(s.order_total)+' | قيمة المكتمل: '+moneySAR(s.completed_total));
+  if(countBy('جديد')+countBy('قيد التنفيذ')>0)lines.push('أولوية مقترحة: راجع الطلبات الجديدة وقيد التنفيذ، ثم حدّد مسؤولاً وموعداً لكل طلب.');
+ }
+ if(/مهم|موظف|فريق|إدار|شركة|ملخص|حالة|مهمات|مهام|قسم|أداء/.test(q)){
+  lines.push('الفريق والتشغيل:',
+   '• الموظفون النشطون: '+(Number(s.employees)||0)+'، المديرون النشطون: '+(Number(s.managers)||0),
+   '• المهام المفتوحة: '+(Number(s.open_tasks)||0)+' من إجمالي '+(Number(s.tasks)||0),
+   '• الأقسام المسجلة: '+(Number(s.departments)||0));
+  if(Number(s.open_tasks)>0)lines.push('اقتراح متابعة: راجع أعمار المهام المفتوحة وحدد المهام المتأخرة أولاً.');
+ }
+ if(/احتيال|نقاط|دعوة|خصم|إحالة/.test(q)){
+  lines.push('النقاط والإحالات:',
+   '• توجد قواعد تحقق على الخادم، لكن هذا الملخص لا يعرض كل سجلات الإحالة ولا يثبت عدم وجود احتيال.',
+   '• راجع سجل الطلب والإحالة الأصلي قبل اعتماد نقاط أو خصم.');
+ }
+ if(/اقتراح|حسن|تحسين|خطو|ماذا أفعل|خطة|أطور|تطوير/.test(q)||lines.length===0){
+  lines.push('خطوات عملية مقترحة:',
+   '1. رتّب الطلبات حسب الحالة وابدأ بالجديد وقيد التنفيذ.',
+   '2. راجع المهام المفتوحة مع المسؤولين وحدد موعداً لكل مهمة.',
+   '3. طابق الإيرادات والمصروفات مع الإثباتات الفعلية.',
+   '4. راجع سجل الرقابة قبل اعتماد أي تغيير حساس.');
+ }
+ $('assistantAnswer').textContent=intro+'\n\n'+lines.join('\n')+'\n\n'+closings[(adminAssistantReplyCount-1)%closings.length]+'\nآخر تحديث للبيانات: '+formatDate(d.loadedAt);
 }
 let pendingAdminAssistantCommand=null;
 function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
