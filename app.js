@@ -240,6 +240,19 @@ function askAdminAssistantLocal(question){
  const d=adminAssistantData,s=d.summary||{},f=d.finance||{},tot=f.totals||{},orders=d.orders||[];
  const countBy=status=>orders.filter(o=>o.status===status).length;
  const lines=[];
+ if(/(?:اكتب|صياغة|جهز|جهّز|أنشئ).*(?:رد|رسالة)|(?:رد|رسالة).*(?:للعميل|لعميل)/.test(q)){
+  const ref=(q.match(/([0-9]{1,4}SFV)/i)||[])[1];
+  const order=ref?orders.find(o=>String(o.daily_order_no||'').toUpperCase()===ref.toUpperCase()):null;
+  const status=order?String(order.status||'غير محددة'):'غير محددة في البيانات المتاحة';
+  const orderLabel=order?(' للطلب '+String(order.daily_order_no)):'';
+  const statusLine=order?'حالة الطلب المسجلة: '+status+'.':'يرجى إدراج رقم الطلب والتحقق من حالته قبل إرسال الرد.';
+  $('assistantAnswer').textContent='مسودات ردود متنوعة — لا يتم إرسالها تلقائياً\\n\\n'+
+   '1) مختصر:\\nمرحباً [اسم العميل]، شكراً لتواصلك'+orderLabel+'. '+statusLine+' نتابع طلبك ونشاركك أي تحديث مؤكد.\\n\\n'+
+   '2) ودود:\\nأهلاً [اسم العميل]، يسعدنا تواصلك معنا. '+statusLine+' نقدّر انتظارك، وسنوافيك بالمستجدات المؤكدة فور توفرها.\\n\\n'+
+   '3) رسمي:\\nعميلنا العزيز [اسم العميل]، نشكرك على التواصل مع SF V. '+statusLine+' نعمل على متابعة الطلب، وسيتم إبلاغك بأي تحديث موثوق.\\n\\n'+
+   'راجع حالة الطلب وصحة المعلومات قبل نسخ أي رد. هذه مسودات فقط.';
+  return;
+ }
  const openings=[
   'راجعت البيانات المتاحة، وهذه خلاصة ما وجدته:',
   'بناءً على آخر تحديث للوحة الإدارة:',
