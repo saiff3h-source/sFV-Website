@@ -309,5 +309,5 @@ async function executeAdminAssistantCommand(){
  }catch(e){$('assistantAnswer').innerHTML='<div class="notice error">لم يكتمل التنفيذ: '+esc(e.message)+'</div>'}
 }
 async function logout(){try{await api('logout',{method:'POST'})}finally{location.reload()}}
-document.addEventListener('DOMContentLoaded',()=>{const button=$('authBtn');if(button)button.addEventListener('click',event=>{event.preventDefault();authenticate()});});
+// زر الدخول يستدعي authenticate مباشرة من HTML لتجنب الاعتماد على توقيت DOMContentLoaded.
 init();
