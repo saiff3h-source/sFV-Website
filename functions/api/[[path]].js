@@ -328,12 +328,27 @@ export async function onRequest({request,env}) {
     {role:'user',content:'سؤال رئيس التنفيذ: '+question+'\\n\\nملخص بيانات SF V الحالية (أرقام مجمعة وعينات طلبات دون بيانات تعريف العملاء):\\n'+JSON.stringify(context)}
    ];
    try{
-    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{messages,max_tokens:700,temperature:0.35});
+    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{messages,max_completion_tokens:700,temperature:0.35});
     const reply=typeof result?.response==='string'?result.response:
-      (typeof result?.choices?.[0]?.message?.content==='string'?result.choices[0].message.content:'');
-    if(!reply.trim())return fail('لم يصل رد واضح من خدمة الذكاء الاصطناعي. أعد المحاولة.',502);
+      typeof result?.result?.response==='string'?result.result.response:
+      typeof result?.output_text==='string'?result.output_text:
+      typeof result?.choices?.[0]?.message?.content==='string'?result.choices[0].message.content:
+      Array.isArray(result?.content)?result.content.map(x=>typeof x?.text==='string'?x.text:'').join(''):'';
+    if(!reply.trim()){
+     console.error('SFV Workers AI returned an empty or unrecognized response:',JSON.stringify(result).slice(0,1800));
+     return fail('وصل رد غير مفهوم من خدمة الذكاء الاصطناعي. اضغط تحديث الصفحة ثم أعد المحاولة.',502);
+    }
+    await rateClear(env,assistantKey);
     return json({ok:true,reply:reply.trim(),model:'GLM-4.7-Flash · Cloudflare Workers AI'});
-   }catch(e){console.error('SFV Workers AI error:',e?.message||e);return fail('تعذر الرد حالياً. قد يكون حد الاستخدام المجاني اليومي قد اكتمل أو أن الخدمة غير متاحة مؤقتاً.',502)}
+   }catch(e){
+    const detail=String(e?.message||'').slice(0,220);
+    console.error('SFV Workers AI error:',detail);
+    const lower=detail.toLowerCase();
+    const hint=/binding|env\.ai|undefined/.test(lower)?'تحقق من ربط Workers AI باسم AI في إعدادات Cloudflare ثم أعد النشر.':
+      /capacity|neurons|quota|limit|429|5035|403/.test(lower)?'قد تكون سعة الخدمة أو حصة الاستخدام قد انتهت مؤقتاً.':
+      'تحقق من نشر آخر نسخة ومن ربط AI في إعدادات Cloudflare.';
+    return fail('تعذر تشغيل المساعد الذكي. '+hint+(detail?' تفاصيل الخطأ: '+detail:''),502);
+   }
   }
   if(route==='reward-settings'&&method==='GET'){if(u.role!=='owner')return fail('إعدادات المكافآت لرئيس التنفيذ فقط.',403);const s=await env.DB.prepare('SELECT referral_points,points_per_5_percent FROM reward_settings WHERE id=1').first();return json({referral_points:Number(s?.referral_points)||10,points_per_5_percent:Number(s?.points_per_5_percent)||100,max_discount_percent:50})}
   if(route==='reward-settings'&&method==='PUT'){if(u.role!=='owner')return fail('تعديل إعدادات المكافآت لرئيس التنفيذ فقط.',403);const b=await body(request),referral_points=Number(b.referral_points),points_per_5_percent=Number(b.points_per_5_percent);if(!Number.isInteger(referral_points)||referral_points<1||referral_points>1000||!Number.isInteger(points_per_5_percent)||points_per_5_percent<1||points_per_5_percent>10000)return fail('أدخل قيماً صحيحة ضمن الحدود المحددة.');const now=new Date().toISOString();await env.DB.prepare('UPDATE reward_settings SET referral_points=?,points_per_5_percent=?,updated_at=? WHERE id=1').bind(referral_points,points_per_5_percent,now).run();await log(env,u.id,'تحديث إعدادات نقاط العملاء والمكافآت');return json({ok:true,referral_points,points_per_5_percent,max_discount_percent:50})}
