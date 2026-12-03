@@ -188,6 +188,19 @@ export async function onRequest({request,env}) {
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS secret_agent_requests(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
+  if(route==='secret-staff'&&['GET','POST'].includes(method)){
+   if(!['owner','secret_agent'].includes(u.role))return fail('قسم الموظفين السريين متاح للرئيس التنفيذي والعميل السري فقط.',403);
+   if(method==='GET'){const rows=await env.DB.prepare("SELECT id,name,active,created_at FROM users WHERE role='secret_employee' AND id NOT IN (SELECT user_id FROM staff_terminations) ORDER BY created_at DESC LIMIT 7").all();return json({staff:rows.results||[],limit:7});}
+   if(u.role!=='owner')return fail('إضافة الموظفين السريين متاحة للرئيس التنفيذي وحده.',403);
+   const b=await body(request),name=String(b.name||'').trim(),email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');
+   if(!name||name.length>80||!validEmail(email)||!passwordOK(password))return fail('أدخل اسماً وبريداً صحيحاً وكلمة مرور من 12 خانة على الأقل.');
+   const count=await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='secret_employee' AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations)").first();
+   if(Number(count?.n||0)>=7)return fail('اكتمل الحد الأقصى للموظفين السريين (7).',409);
+   if(await env.DB.prepare('SELECT id FROM users WHERE email=?').bind(email).first())return fail('هذا البريد مستخدم بالفعل.',409);
+   const p=await hashPassword(password),uid=id(),now=new Date().toISOString();
+   await env.DB.prepare("INSERT INTO users(id,name,email,password_salt,password_hash,role,active,created_at) VALUES(?,?,?,?,?,'secret_employee',1,?)").bind(uid,name,email,p.salt,p.hash,now).run();
+   await log(env,u.id,'إضافة موظف سري: '+name);return json({ok:true,id:uid});
+  }
   if(route==='secret-agent-requests'&&method==='GET'){
    if(!['owner','secret_agent'].includes(u.role))return fail('هذه المنطقة غير متاحة.',403);
    const rows=u.role==='owner'?await env.DB.prepare('SELECT r.*,a.name agent_name FROM secret_agent_requests r JOIN users a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 300').all():await env.DB.prepare('SELECT id,title,details,status,created_at,reviewed_at,review_note FROM secret_agent_requests WHERE agent_id=? ORDER BY created_at DESC LIMIT 100').bind(u.id).all();
