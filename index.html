@@ -85,6 +85,17 @@ else chosen=packages.find(p=>p.id==="start");
 const reason=chosen.id==="start"?"مناسبة للبداية والتعريف بمشروعك.":chosen.id==="boost"?"خيار متوازن لزيادة الانتشار.":"أنسب للحملات الأوسع والمدة الأطول.";
 document.getElementById("advisorResult").innerHTML='<div class="notice"><b>اقتراحنا: '+chosen.name+'</b><br>'+reason+'<br><strong>'+money(chosen.price)+' / '+chosen.duration+'</strong><br><button class="btn" type="button" style="margin-top:12px" onclick="addToCart(\''+chosen.id+'\')">أضف الباقة المقترحة إلى السلة</button></div>';
 }
+// First-party anonymous analytics: unique daily visits and active-use events.
+(function(){
+ try{
+  let visitor=localStorage.getItem('sfv_analytics_visitor');
+  if(!visitor){visitor=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(16).slice(2));localStorage.setItem('sfv_analytics_visitor',visitor)}
+  const send=kind=>fetch('/api/analytics-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:visitor,event_type:kind}),keepalive:true}).catch(()=>{});
+  send('view');
+  let marked=false;const mark=()=>{if(marked)return;marked=true;send('active');['click','scroll','input'].forEach(e=>window.removeEventListener(e,mark,true))};
+  ['click','scroll','input'].forEach(e=>window.addEventListener(e,mark,{once:true,capture:true,passive:true}));
+ }catch(e){console.warn('SFV analytics unavailable')}
+})();
 document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();updateCount();
 </script>
 
