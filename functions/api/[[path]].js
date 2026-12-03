@@ -7,7 +7,7 @@ const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).o
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
 const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
-const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return !['Fri','Sat'].includes(v.weekday)&&Number(v.hour)>=9&&Number(v.hour)<18};
+const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));const hour=Number(v.hour);return !['Fri','Sat'].includes(v.weekday)&&hour>=13&&hour<22};
 async function createSecurityBackup(env,reason){
  if(!env.BACKUPS||!env.BACKUP_ENCRYPTION_KEY||!env.RESEND_API_KEY||!env.ALERT_FROM)throw new Error('Security backup storage or notification is not configured');
  let raw;try{raw=Uint8Array.from(atob(env.BACKUP_ENCRYPTION_KEY),c=>c.charCodeAt(0))}catch{throw new Error('Invalid backup encryption key')}
