@@ -364,19 +364,19 @@ function askAdminAssistantLocal(question){
  $('assistantAnswer').textContent=intro+'\n\n'+lines.join('\n')+'\n\n'+closings[(adminAssistantReplyCount-1)%closings.length]+'\nآخر تحديث للبيانات: '+formatDate(d.loadedAt);
 }
 let pendingAdminAssistantCommand=null;
+let adminAssistantHistory=[];
 async function askAdminAssistant(question){
  if(me?.role!=='owner')return;
  const q=String(question||'').trim();if(!q)return;
  const answer=$('assistantAnswer'),status=$('assistantStatus');
- // اعرض تحليلاً فورياً من البيانات المحمّلة، ثم استبدله بإجابة الذكاء الاصطناعي عند وصولها.
  askAdminAssistantLocal(q);
- if(status)status.textContent='إجابة فورية — جارٍ تحسينها بالذكاء الاصطناعي…';
+ if(status)status.textContent='أحلل سؤالك وأربطه ببيانات SFV وسياق حديثنا…';
  try{
-  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q})});
-  if(result.reply)answer.textContent=result.reply;
-  if(status)status.textContent='مساعد SF V الذكي · '+(result.model||'Workers AI');
+  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q,history:adminAssistantHistory.slice(-8)})});
+  if(result.reply){answer.textContent=result.reply;adminAssistantHistory.push({role:'user',content:q},{role:'assistant',content:result.reply});adminAssistantHistory=adminAssistantHistory.slice(-8)}
+  if(status)status.textContent='مساعد SF V الذكي · '+(result.model||'Workers AI')+' · يتذكر سياق هذه الجلسة';
  }catch(e){
-  if(status)status.textContent='الإجابة الأساسية جاهزة؛ الذكاء الاصطناعي غير متاح مؤقتاً.';
+  if(status)status.textContent='تعذر الاتصال بالذكاء الاصطناعي؛ ظهرت إجابة أساسية فقط. '+(e.message||'');
  }
 }
 
