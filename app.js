@@ -163,6 +163,7 @@ async function loadBusinessAnalytics(){
   $('baRevenue').textContent=moneySAR(t.paid_revenue||0);
   $('baToday').textContent=moneySAR(f.today_revenue||0);
   $('baTomorrow').textContent=moneySAR(f.tomorrow_revenue||0);
+  $('baTomorrowDate').textContent=f.tomorrow_date?'لليوم التالي: '+f.tomorrow_date:'يتحدث التاريخ تلقائياً كل يوم';
   $('baHistory').innerHTML=(d.history||[]).map(x=>'<div class="task"><b>'+esc(x.day)+'</b> · زوار '+Number(x.visitors||0)+' · نشطون '+Number(x.active_users||0)+' · طلبات '+Number(x.submitted_orders||0)+' · مدفوعة '+Number(x.paid_orders||0)+' · إيراد '+moneySAR(x.paid_revenue||0)+'</div>').join('')||'<p class="muted">لا توجد بيانات كافية بعد.</p>';
   note.textContent='التوقعات مبنية على متوسط آخر 7 أيام من الإيرادات المسجلة بحالة «مدفوع» فقط. تتبع الزوار يبدأ من تاريخ تفعيل الميزة. الطلبات التي ترسل عبر واتساب لا تثبت الدفع تلقائياً. هذه توقعات إيراد وليست صافي ربح؛ يلزم تسجيل التكاليف لحساب الربح.';
  }catch(e){note.textContent='تعذر تحميل المؤشرات: '+e.message}
