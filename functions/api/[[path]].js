@@ -58,6 +58,8 @@ export async function onRequest({request,env}) {
   if(Number(request.headers.get('Content-Length')||0)>1200000)return fail('حجم الطلب أكبر من المسموح.',413);
  }
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_analytics(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,event_type TEXT NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_analytics_day_type ON site_analytics(day_key,event_type)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
@@ -177,7 +179,23 @@ export async function onRequest({request,env}) {
     let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
     return json({order:{id:order.display_no,name:order.customer_name,items,total:order.total,status:order.status,created_at:order.created_at,updated_at:order.updated_at}})
    }
-const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  if(route==='analytics-event'&&method==='POST'){
+   const b=await body(request),visitor=typeof b.visitor_id==='string'?b.visitor_id:'',kind=b.event_type;
+   if(!/^[a-f0-9-]{20,80}$/i.test(visitor)||!['view','active'].includes(kind))return fail('بيانات الزيارة غير صحيحة.',400);
+   const visitorHash=await digest('sfv-analytics-v1:'+visitor),day=riyadhDay(),eventId=await digest(visitorHash+':'+day+':'+kind);
+   await env.DB.prepare('INSERT OR IGNORE INTO site_analytics(event_id,visitor_hash,event_type,day_key,created_at) VALUES(?,?,?,?,?)').bind(eventId,visitorHash,kind,day,new Date().toISOString()).run();
+   return json({ok:true});
+  }
+  const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  if(route==='business-analytics'&&method==='GET'){
+   if(u.role!=='owner')return fail('مؤشرات الموقع متاحة للرئيس التنفيذي فقط.',403);
+   const visits=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors,COUNT(DISTINCT CASE WHEN event_type='active' THEN visitor_hash END) active_users FROM site_analytics WHERE day_key>=date('now','-6 days') GROUP BY day_key ORDER BY day_key").all();
+   const orders=await env.DB.prepare("SELECT substr(created_at,1,10) day_key,COUNT(*) submitted_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN 1 ELSE 0 END) paid_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN total ELSE 0 END) paid_revenue FROM orders WHERE created_at>=datetime('now','-6 days') GROUP BY substr(created_at,1,10)").all();
+   const vm=new Map((visits.results||[]).map(x=>[x.day_key,x])),om=new Map((orders.results||[]).map(x=>[x.day_key,x])),history=[];
+   for(let i=6;i>=0;i--){const d=new Date(Date.now()-i*86400000),key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(d),v=vm.get(key)||{},o=om.get(key)||{};history.push({day:key,visitors:Number(v.visitors||0),active_users:Number(v.active_users||0),submitted_orders:Number(o.submitted_orders||0),paid_orders:Number(o.paid_orders||0),paid_revenue:Number(o.paid_revenue||0)});}
+   const sum=k=>history.reduce((n,x)=>n+Number(x[k]||0),0),avg=sum('paid_revenue')/7,now=new Date(),parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now),p=Object.fromEntries(parts.map(x=>[x.type,x.value])),hours=Math.max(1,Math.min(24,Number(p.hour||0)+Number(p.minute||0)/60)),today=riyadhDay(),todayRow=history.find(x=>x.day===today)||{paid_revenue:0};
+   return json({history,totals:{visitors:sum('visitors'),active_users:sum('active_users'),submitted_orders:sum('submitted_orders'),paid_orders:sum('paid_orders'),paid_revenue:sum('paid_revenue')},forecast:{today_revenue:Math.round(Number(todayRow.paid_revenue||0)/hours*24*100)/100,tomorrow_revenue:Math.round(avg*100)/100}});
+  }
   if(route==='security-backup'&&method==='POST'){
    if(u.role!=='owner')return fail('إنشاء النسخ الأمنية متاح للرئيس التنفيذي فقط.',403);
    try{const result=await createSecurityBackup(env,'owner_manual_backup');await log(env,u.id,'إنشاء نسخة احتياطية أمنية مشفرة');return json({ok:true,...result})}
