@@ -328,15 +328,34 @@ export async function onRequest({request,env}) {
     {role:'user',content:'سؤال رئيس التنفيذ: '+question+'\\n\\nملخص بيانات SF V الحالية (أرقام مجمعة وعينات طلبات دون بيانات تعريف العملاء):\\n'+JSON.stringify(context)}
    ];
    try{
-    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{messages,max_completion_tokens:700,temperature:0.35});
-    const reply=typeof result?.response==='string'?result.response:
-      typeof result?.result?.response==='string'?result.result.response:
-      typeof result?.output_text==='string'?result.output_text:
-      typeof result?.choices?.[0]?.message?.content==='string'?result.choices[0].message.content:
-      Array.isArray(result?.content)?result.content.map(x=>typeof x?.text==='string'?x.text:'').join(''):'';
-    if(!reply.trim()){
-     console.error('SFV Workers AI returned an empty or unrecognized response:',JSON.stringify(result).slice(0,1800));
-     return fail('وصل رد غير مفهوم من خدمة الذكاء الاصطناعي. اضغط تحديث الصفحة ثم أعد المحاولة.',502);
+    const result=await env.AI.run('@cf/zai-org/glm-4.7-flash',{
+     messages,
+     max_completion_tokens:1100,
+     temperature:0.35,
+     chat_template_kwargs:{enable_thinking:false}
+    });
+    const extractAssistantText=(value,depth=0)=>{
+     if(depth>5||value==null)return '';
+     if(typeof value==='string')return value.trim();
+     if(Array.isArray(value))return value.map(x=>extractAssistantText(x,depth+1)).filter(Boolean).join('\\n').trim();
+     if(typeof value!=='object')return '';
+     const direct=['response','output_text','text'];
+     for(const key of direct){const found=extractAssistantText(value[key],depth+1);if(found)return found;}
+     const choices=Array.isArray(value.choices)?value.choices:[];
+     for(const choice of choices){
+      const message=choice?.message||choice?.delta||{};
+      const found=extractAssistantText(message.content,depth+1);
+      if(found)return found;
+     }
+     const content=extractAssistantText(value.content,depth+1);if(content)return content;
+     for(const key of ['result','data','output']){const found=extractAssistantText(value[key],depth+1);if(found)return found;}
+     return '';
+    };
+    const reply=extractAssistantText(result);
+    if(!reply){
+     const choice=result?.choices?.[0]||result?.result?.choices?.[0];
+     console.error('SFV Workers AI returned no final text:',JSON.stringify({keys:Object.keys(result||{}),finish_reason:choice?.finish_reason,message_keys:Object.keys(choice?.message||{}),usage:result?.usage}).slice(0,1200));
+     return fail('وصل رد من النموذج دون نص نهائي. تم تعطيل وضع التفكير الداخلي في الطلب؛ إذا تكرر الخطأ فتحقق من سجل Workers AI في Cloudflare.',502);
     }
     await rateClear(env,assistantKey);
     return json({ok:true,reply:reply.trim(),model:'GLM-4.7-Flash · Cloudflare Workers AI'});
