@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 
-function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(now);const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
+function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
 let me=null, data={};
 updateSFVClock();setInterval(updateSFVClock,1000);
 async function api(path,opts={}){const r=await fetch('/api/'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let j={};try{j=await r.json()}catch{}if(!r.ok)throw Error(j.error||'تعذر تنفيذ الطلب');return j}
