@@ -18,13 +18,40 @@ function sfvPerformanceSensor(path,elapsed,ok){
   el.style.color=avg<450?'#55e6c1':avg<1200?'#c5f36a':'#ff8585';
  }
 }
+const sfvFaults=[];
+function sfvRenderFaults(){
+ const box=$('faultAlert'),list=$('faultList'),count=$('faultCount');
+ if(!box||!me)return;
+ box.classList.toggle('hidden',sfvFaults.length===0);
+ if(count)count.textContent=String(sfvFaults.length);
+ if(list)list.innerHTML=sfvFaults.slice(0,6).map(f=>'<div class="task"><b>'+esc(f.kind)+'</b><p>'+esc(f.message)+'</p><small>'+esc(formatDate(f.at))+(f.path?' · '+esc(f.path):'')+'</small></div>').join('');
+}
+function sfvReportFault(kind,message,path=''){
+ if(!me)return;
+ const clean=String(message||'خطأ غير محدد').slice(0,180),key=kind+'|'+clean+'|'+path,now=Date.now();
+ if(sfvFaults.some(f=>f.key===key&&now-f.atMs<30000))return;
+ sfvFaults.unshift({key,kind,message:clean,path:String(path||'').slice(0,70),at:new Date(now).toISOString(),atMs:now});
+ if(sfvFaults.length>20)sfvFaults.pop();
+ sfvRenderFaults();
+}
+window.addEventListener('error',event=>sfvReportFault('خطأ في واجهة التطبيق',event.message||'حدث خطأ JavaScript'));
+window.addEventListener('unhandledrejection',event=>{
+ const reason=event.reason;
+ sfvReportFault('مهمة لم تكتمل',reason?.message||String(reason||'رفض غير معروف'));
+});
 async function api(path,opts={}){
  const started=performance.now();let response;
  try{
   response=await fetch('/api/'+path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});
   let j={};try{j=await response.json()}catch{}
-  if(!response.ok)throw Error(j.error||'تعذر تنفيذ الطلب');
+  if(!response.ok){
+   if(response.status>=500)sfvReportFault('عطل في الخادم',j.error||'الخادم لم يتمكن من تنفيذ الطلب',path);
+   throw Error(j.error||'تعذر تنفيذ الطلب');
+  }
   return j;
+ }catch(error){
+  if(!response)sfvReportFault('مشكلة اتصال',error?.message||'تعذر الاتصال بالخادم',path);
+  throw error;
  }finally{sfvPerformanceSensor(path,performance.now()-started,!!response?.ok)}
 }
 function msg(t,err=false){$('authMsg').innerHTML='<div class="notice '+(err?'error':'')+'">'+esc(t)+'</div>'}
