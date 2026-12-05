@@ -79,6 +79,8 @@ export async function onRequest({request,env}) {
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_analytics(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,event_type TEXT NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_analytics_day_type ON site_analytics(day_key,event_type)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_performance(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,metric TEXT NOT NULL,value REAL NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_performance_day_metric ON site_performance(day_key,metric)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
@@ -210,6 +212,14 @@ export async function onRequest({request,env}) {
    await env.DB.prepare('INSERT OR IGNORE INTO site_analytics(event_id,visitor_hash,event_type,day_key,created_at) VALUES(?,?,?,?,?)').bind(eventId,visitorHash,kind,day,new Date().toISOString()).run();
    return json({ok:true});
   }
+  if(route==='performance-event'&&method==='POST'){
+   const b=await body(request),visitor=typeof b.visitor_id==='string'?b.visitor_id:'',metric=b.metric,value=Number(b.value);
+   const limits={lcp:120000,inp:120000,cls:10,load:120000};
+   if(!/^[a-f0-9-]{20,80}$/i.test(visitor)||!Object.prototype.hasOwnProperty.call(limits,metric)||!Number.isFinite(value)||value<0||value>limits[metric])return fail('قياس الأداء غير صالح.',400);
+   const visitorHash=await digest('sfv-analytics-v1:'+visitor),day=riyadhDay(),eventId=await digest(visitorHash+':'+day+':'+metric);
+   await env.DB.prepare('INSERT OR REPLACE INTO site_performance(event_id,visitor_hash,metric,value,day_key,created_at) VALUES(?,?,?,?,?,?)').bind(eventId,visitorHash,metric,value,day,new Date().toISOString()).run();
+   return json({ok:true});
+  }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS secret_agent_requests(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
   if(route==='secret-staff'&&['GET','POST'].includes(method)){
@@ -292,11 +302,13 @@ export async function onRequest({request,env}) {
   if(route==='business-analytics'&&method==='GET'){
    if(u.role!=='owner')return fail('مؤشرات الموقع متاحة للرئيس التنفيذي فقط.',403);
    const visits=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors,COUNT(DISTINCT CASE WHEN event_type='active' THEN visitor_hash END) active_users FROM site_analytics WHERE day_key>=date('now','+3 hours','-7 days') GROUP BY day_key ORDER BY day_key").all();
+   const performance=await env.DB.prepare("SELECT metric,ROUND(AVG(value),2) average_value,COUNT(*) samples FROM site_performance WHERE day_key>=date('now','+3 hours','-7 days') GROUP BY metric").all();
+   const perfMap=Object.fromEntries((performance.results||[]).map(x=>[x.metric,{average:Number(x.average_value||0),samples:Number(x.samples||0)}]));
    const orders=await env.DB.prepare("SELECT substr(datetime(created_at,'+3 hours'),1,10) day_key,COUNT(*) submitted_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN 1 ELSE 0 END) paid_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN total ELSE 0 END) paid_revenue FROM orders WHERE datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-7 days') GROUP BY substr(datetime(created_at,'+3 hours'),1,10)").all();
    const vm=new Map((visits.results||[]).map(x=>[x.day_key,x])),om=new Map((orders.results||[]).map(x=>[x.day_key,x])),history=[];
    for(let i=7;i>=0;i--){const d=new Date(Date.now()-i*86400000),key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(d),v=vm.get(key)||{},o=om.get(key)||{};history.push({day:key,visitors:Number(v.visitors||0),active_users:Number(v.active_users||0),submitted_orders:Number(o.submitted_orders||0),paid_orders:Number(o.paid_orders||0),paid_revenue:Number(o.paid_revenue||0)});}
    const displayHistory=history.slice(1),sum=k=>displayHistory.reduce((n,x)=>n+Number(x[k]||0),0),completedDays=history.slice(0,7),tomorrowAverage=completedDays.reduce((n,x)=>n+Number(x.paid_revenue||0),0)/7,now=new Date(),parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now),p=Object.fromEntries(parts.map(x=>[x.type,x.value])),hours=Math.max(1,Math.min(24,Number(p.hour||0)+Number(p.minute||0)/60)),today=riyadhDay(),tomorrow=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(now.getTime()+86400000)),todayRow=history.find(x=>x.day===today)||{paid_revenue:0};
-   return json({history:displayHistory,totals:{visitors:sum('visitors'),active_users:sum('active_users'),submitted_orders:sum('submitted_orders'),paid_orders:sum('paid_orders'),paid_revenue:sum('paid_revenue')},forecast:{today_date:today,tomorrow_date:tomorrow,today_revenue:Math.round(Number(todayRow.paid_revenue||0)/hours*24*100)/100,tomorrow_revenue:Math.round(tomorrowAverage*100)/100,method:'متوسط الإيرادات المدفوعة لآخر 7 أيام مكتملة؛ يتغير تاريخ التوقع تلقائياً كل يوم'}});
+   return json({history:displayHistory,totals:{visitors:sum('visitors'),active_users:sum('active_users'),submitted_orders:sum('submitted_orders'),paid_orders:sum('paid_orders'),paid_revenue:sum('paid_revenue')},performance:perfMap,forecast:{today_date:today,tomorrow_date:tomorrow,today_revenue:Math.round(Number(todayRow.paid_revenue||0)/hours*24*100)/100,tomorrow_revenue:Math.round(tomorrowAverage*100)/100,method:'متوسط الإيرادات المدفوعة لآخر 7 أيام مكتملة؛ يتغير تاريخ التوقع تلقائياً كل يوم'}});
   }
   if(route==='security-backup'&&method==='POST'){
    if(u.role!=='owner')return fail('إنشاء النسخ الأمنية متاح للرئيس التنفيذي فقط.',403);
