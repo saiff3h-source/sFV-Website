@@ -66,7 +66,7 @@ async function sfvAreaPermission(env,user,area,action){
  let saved={};try{saved=JSON.parse(row?.permissions_json||'{}')}catch{}
  const defaults=SFV_AREA_DEFAULTS[user.role]?.[area]||{access:false,view:false,add:false,edit:false,delete:false};
  const p={...defaults,...(saved?.[area]||{})};
- return p.access===true&&p[action]===true;
+ return p.access===true&&(action==='access'||p.view===true)&&(action==='access'||action==='view'||p[action]===true);
 }
 
 export async function onRequest({request,env}) {
@@ -767,7 +767,7 @@ export async function onRequest({request,env}) {
    if(u.role!=='owner')return fail('تعديل صلاحيات المناطق لرئيس التنفيذ فقط.',403);
    const b=await body(request),target=await env.DB.prepare("SELECT id,role FROM users WHERE id=? AND role<>'owner'").bind(String(b.user_id||'')).first();
    if(!target||!b.permissions||typeof b.permissions!=='object')return fail('اختر موظفاً وحدد الصلاحيات بشكل صحيح.');
-   const clean={};for(const area of ['ads','mice']){const p=b.permissions[area]||{};clean[area]={};for(const key of ['access','view','add','edit','delete']){if(typeof p[key]!=='boolean')return fail('إعداد صلاحيات غير صحيح.');clean[area][key]=p[key]}if(!clean[area].access&&(clean[area].view||clean[area].add||clean[area].edit||clean[area].delete))return fail('يجب السماح بالدخول قبل تفعيل أي صلاحية في المنطقة.')}
+   const clean={};for(const area of ['ads','mice']){const p=b.permissions[area]||{};clean[area]={};for(const key of ['access','view','add','edit','delete']){if(typeof p[key]!=='boolean')return fail('إعداد صلاحيات غير صحيح.');clean[area][key]=p[key]}if(!clean[area].access&&(clean[area].view||clean[area].add||clean[area].edit||clean[area].delete))return fail('يجب السماح بالدخول قبل تفعيل أي صلاحية في المنطقة.');if(!clean[area].view&&(clean[area].add||clean[area].edit||clean[area].delete))return fail('يجب تفعيل العرض قبل الإضافة أو التعديل أو الحذف.')}
    if(target.role==='secret_agent')return fail('صلاحيات العميل السري محكومة بنظام الموافقات الخاص به.',403);
    await env.DB.prepare('INSERT INTO staff_area_permissions(user_id,permissions_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json,updated_at=excluded.updated_at').bind(target.id,JSON.stringify(clean),new Date().toISOString()).run();
    await log(env,u.id,'تحديث صلاحيات مناطق العمل للموظف '+target.id);return json({ok:true,permissions:clean});
