@@ -70,10 +70,10 @@ const money=n=>new Intl.NumberFormat("ar-SA").format(n)+" ر.س";
 async function syncPackagePrices(){try{const r=await fetch('/api/prices',{cache:'no-store'});if(!r.ok)return;const d=await r.json();for(const x of d.prices||[]){const p=packages.find(p=>p.id===x.id);if(p&&Number(x.price)>0)p.price=Number(x.price)}renderPackages();syncPackagePrices();if(document.getElementById('cartOverlay')?.classList.contains('open'))renderCart()}catch(e){console.warn('تعذر تحديث الأسعار',e)}}
 function renderPackages(){document.getElementById('packageCards').innerHTML=packages.map((p,i)=>'<article class="card '+(i===1?'featured':'')+'">'+(i===1?'<span class="tag">اختيار مميز</span>':'<span class="tag">'+p.tag+'</span>')+'<h3>'+p.name+'</h3><div class="price">'+money(p.price)+' <small>/ '+p.duration+'</small></div><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn" onclick="addToCart(\''+p.id+'\')">أضف إلى السلة</button></article>').join('')}
 const mice=[
-{id:'mouse_m90',name:'Logitech M90 سلكي',price:25,tag:'اقتصادي',features:['اتصال USB سلكي','مناسب للاستخدام اليومي','سعر مرجعي من السوق السعودي']},
-{id:'mouse_m185',name:'Logitech M185 لاسلكي',price:37,tag:'لاسلكي',features:['اتصال لاسلكي 2.4GHz','مستقبل USB صغير','بطارية تدوم طويلاً']},
-{id:'mouse_m190',name:'Logitech M190 لاسلكي',price:48,tag:'حجم كامل',features:['تصميم مريح بحجم كامل','اتصال لاسلكي','مناسب للعمل والدراسة']},
-{id:'mouse_deathadder',name:'Razer DeathAdder Essential',price:109,tag:'للألعاب',features:['ماوس ألعاب سلكي','تصميم مريح','أزرار إضافية للتحكم']}
+{id:'mouse_m90',name:'Logitech M90 سلكي',price:25,tag:'اقتصادي',features:['اتصال USB سلكي','مناسب للاستخدام اليومي','السعر المرجعي: جرير']},
+{id:'mouse_m185',name:'Logitech M185 لاسلكي',price:37,tag:'لاسلكي',features:['اتصال لاسلكي 2.4GHz','مستقبل USB صغير','السعر المرجعي: جرير']},
+{id:'mouse_m190',name:'Logitech M190 لاسلكي',price:48,tag:'حجم كامل',features:['تصميم مريح بحجم كامل','اتصال لاسلكي','السعر المرجعي: eXtra']},
+{id:'mouse_deathadder',name:'Razer DeathAdder Essential',price:109,tag:'للألعاب',features:['ماوس ألعاب سلكي','تصميم مريح','السعر المرجعي: رأس الهرم']}
 ];
 const cartCatalog=[...packages,...mice];
 function renderMice(){const box=document.getElementById('mouseCards');if(!box)return;box.innerHTML=mice.map(p=>'<article class="card"><span class="tag">'+p.tag+'</span><h3>🖱️ '+p.name+'</h3><div class="price">'+money(p.price)+'</div><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn" type="button" onclick="addToCart(\''+p.id+'\')">أضف إلى السلة</button></article>').join('')}
