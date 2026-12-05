@@ -55,9 +55,9 @@
 <div class="grid">
 <div class="field"><label for="mouseAdminId">رمز المنتج (لإضافة منتج جديد)</label><input id="mouseAdminId" maxlength="50" placeholder="مثال: mouse_new"></div>
 <div class="field"><label for="mouseAdminName">اسم الماوس</label><input id="mouseAdminName" maxlength="100" placeholder="اسم المنتج"></div>
-<div class="field"><label for="mouseAdminPrice">السعر بالريال</label><input id="mouseAdminPrice" type="number" min="1" max="1000000" step="0.01"></div>
+<div class="field"><label for="mouseAdminMarket">متوسط سعر السوق (ريال)</label><input id="mouseAdminMarket" type="number" min="4" max="1000000" step="0.01" oninput="previewMousePrice()"></div><div class="field"><label for="mouseAdminDiscount">الخصم عن متوسط السوق</label><select id="mouseAdminDiscount" onchange="previewMousePrice()"><option value="3">3 ريالات</option><option value="4" selected>4 ريالات</option><option value="5">5 ريالات</option></select></div><div class="field"><label for="mouseAdminPrice">سعر البيع النهائي (تلقائي)</label><input id="mouseAdminPrice" type="number" readonly></div>
 <div class="field"><label for="mouseAdminTag">التصنيف</label><input id="mouseAdminTag" maxlength="40" placeholder="اقتصادي / ألعاب / لاسلكي"></div>
-<div class="field" style="grid-column:1/-1"><label for="mouseAdminFeatures">الوصف والمميزات (افصل بينها بفاصلة)</label><textarea id="mouseAdminFeatures" rows="3" maxlength="700" placeholder="اتصال USB، تصميم مريح، ضمان"></textarea></div>
+<div class="field" style="grid-column:1/-1"><label for="mouseAdminFeatures">الوصف والمميزات (افصل بينها بفاصلة)</label><textarea id="mouseAdminFeatures" rows="3" maxlength="700" placeholder="اتصال USB، تصميم مريح، ضمان"></textarea></div><div class="field" style="grid-column:1/-1"><label for="mouseAdminImage">صورة المنتج (PNG/JPG/WEBP حتى 500KB)</label><input id="mouseAdminImage" type="file" accept="image/png,image/jpeg,image/webp" onchange="previewMouseImage()"><div id="mouseAdminImagePreview" class="muted">لم يتم اختيار صورة.</div></div>
 </div>
 <div class="row"><button type="button" onclick="saveMouseAdminItem()">إضافة / حفظ المنتج</button><button type="button" class="secondary" onclick="clearMouseAdminForm()">تفريغ الحقول</button></div>
 <div id="miceAdminMessage" aria-live="polite"></div><h3>المنتجات الحالية</h3><div id="miceAdminList"></div>
