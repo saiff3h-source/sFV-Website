@@ -211,8 +211,19 @@ export async function onRequest({request,env}) {
    return json({requests:rows.results||[]});
   }
   if(route==='secret-agent-requests'&&method==='POST'){
-   if(u.role!=='secret_agent')return fail('رفع الطلبات مخصص لهذه الوحدة فقط.',403);
-   const b=await body(request),title=String(b.title||'').trim(),details=String(b.details||'').trim();
+   if(u.role!=='secret_agent')return fail('رفع الطلبات مخصص للعميل السري فقط.',403);
+   const b=await body(request),title=String(b.title||'').trim(),details=String(b.details||'').trim(),action=b.action;
+   if(action){
+    if(!['prices','mice'].includes(action))return fail('نوع الإجراء غير مسموح.');
+    const payload=b.payload;
+    if(!payload||typeof payload!=='object')return fail('بيانات الإجراء غير صحيحة.');
+    const stored=JSON.stringify({sfv_action:action,payload});
+    if(stored.length>900000)return fail('حجم الطلب كبير جداً.');
+    const rid=id(),now=new Date().toISOString();
+    await env.DB.prepare('INSERT INTO secret_agent_requests(id,agent_id,title,details,status,created_at) VALUES(?,?,?,?,?,?)').bind(rid,u.id,title.slice(0,140)||'طلب تعديل في منطقة '+(action==='prices'?'الإعلانات':'الماوسات'),stored,'بانتظار موافقة الرئيس التنفيذي',now).run();
+    await log(env,u.id,'طلب موافقة على تعديل '+(action==='prices'?'أسعار الإعلانات':'منتجات الماوسات'));
+    return json({ok:true,id:rid,status:'بانتظار موافقة الرئيس التنفيذي'});
+   }
    if(!title||title.length>140||!details||details.length>2000)return fail('أدخل عنواناً وتفاصيل صحيحة.');
    const rid=id(),now=new Date().toISOString();
    await env.DB.prepare('INSERT INTO secret_agent_requests(id,agent_id,title,details,status,created_at) VALUES(?,?,?,?,?,?)').bind(rid,u.id,title,details,'بانتظار موافقة الرئيس التنفيذي',now).run();
@@ -223,12 +234,40 @@ export async function onRequest({request,env}) {
    if(u.role!=='owner')return fail('مراجعة الطلبات متاحة للرئيس التنفيذي وحده.',403);
    const b=await body(request),status=String(b.status||'');
    if(!['موافق عليه','مرفوض'].includes(status))return fail('اختر الموافقة أو الرفض.');
-   const row=await env.DB.prepare('SELECT id,title FROM secret_agent_requests WHERE id=?').bind(sub).first();
+   const row=await env.DB.prepare('SELECT id,title,details,status FROM secret_agent_requests WHERE id=?').bind(sub).first();
    if(!row)return fail('الطلب غير موجود.',404);
+   if(row.status!=='بانتظار موافقة الرئيس التنفيذي')return fail('تمت مراجعة هذا الطلب مسبقاً.',409);
+   let actionResult=null;
+   if(status==='موافق عليه'){
+    let parsed=null;try{parsed=JSON.parse(row.details)}catch{}
+    if(parsed?.sfv_action==='prices'){
+     const prices=parsed.payload?.prices,keys=['start','boost','pro'];
+     if(!prices||keys.some(k=>!Number.isFinite(Number(prices[k]))||Number(prices[k])<1||Number(prices[k])>1000000||Math.round(Number(prices[k])*100)!==Number(prices[k])*100))return fail('تعذر التنفيذ: أسعار الباقات غير صحيحة.');
+     const now=new Date().toISOString();
+     for(const key of keys)await env.DB.prepare('UPDATE package_prices SET price=?,updated_at=? WHERE package_id=?').bind(Number(prices[key]),now,key).run();
+     await log(env,u.id,'اعتماد وتنفيذ طلب العميل السري لتعديل أسعار الباقات');
+     actionResult='تم اعتماد وتحديث أسعار الباقات الإعلانية';
+    }else if(parsed?.sfv_action==='mice'){
+     const items=parsed.payload?.items,now=new Date().toISOString();
+     if(!Array.isArray(items)||items.length>30)return fail('تعذر التنفيذ: قائمة الماوسات غير صحيحة.');
+     const seen=new Set(),clean=[];
+     for(const m of items){
+      const mid=String(m.id||'').trim(),name=String(m.name||'').trim(),tag=String(m.tag||'').trim(),price=Number(m.price),market=Number(m.market_price),discount=Number(m.discount_amount),image=typeof m.image_data==='string'?m.image_data:'';
+      const features=Array.isArray(m.features)?m.features.map(x=>String(x).trim()).filter(Boolean).slice(0,6):[];
+      if(!/^[a-z0-9_-]{3,50}$/i.test(mid)||seen.has(mid)||!name||name.length>100||!tag||tag.length>40||!Number.isFinite(market)||market<4||market>1000000||![3,4,5].includes(discount)||!Number.isFinite(price)||Math.round(price*100)!==Math.round((market-discount)*100)||price<1||price>1000000||image.length>700000||(image&&!/^data:image\/(png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(image))||features.some(x=>x.length>120))return fail('تعذر التنفيذ: راجع بيانات المنتج والسعر والصورة.');
+      seen.add(mid);clean.push({id:mid,name,price,tag,market,discount,image,features});
+     }
+     const statements=[env.DB.prepare('DELETE FROM store_mice')];
+     for(const m of clean)statements.push(env.DB.prepare('INSERT INTO store_mice(id,name,price,tag,features_json,market_price,discount_amount,image_data,active,updated_at) VALUES(?,?,?,?,?,?,?,?,1,?)').bind(m.id,m.name,m.price,m.tag,JSON.stringify(m.features),m.market,m.discount,m.image||null,now));
+     await env.DB.batch(statements);
+     await log(env,u.id,'اعتماد وتنفيذ طلب العميل السري لتحديث منتجات الماوسات: '+clean.length);
+     actionResult='تم اعتماد وتحديث قائمة الماوسات';
+    }else if(parsed?.sfv_action)return fail('نوع الإجراء المطلوب غير معروف.');
+   }
    const now=new Date().toISOString(),note=String(b.note||'').trim().slice(0,500)||null;
-   await env.DB.prepare('UPDATE secret_agent_requests SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=?').bind(status,now,u.id,note,sub).run();
+   await env.DB.prepare('UPDATE secret_agent_requests SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي').run();
    await log(env,u.id,(status==='موافق عليه'?'الموافقة على ':'رفض ')+'طلب العميل السري: '+row.title);
-   return json({ok:true,status,reviewed_at:now});
+   return json({ok:true,status,reviewed_at:now,action_result:actionResult});
   }
   if(route==='business-analytics'&&method==='GET'){
    if(u.role!=='owner')return fail('مؤشرات الموقع متاحة للرئيس التنفيذي فقط.',403);
