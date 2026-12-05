@@ -748,6 +748,12 @@ export async function onRequest({request,env}) {
    const target=await env.DB.prepare('SELECT id,role FROM users WHERE id=?').bind(sub).first();if(!target||target.role==='owner')return fail('الحساب غير موجود أو لا يمكن تعديله.');
    const p=await hashPassword(b.password);await env.DB.prepare('UPDATE users SET password_salt=?,password_hash=? WHERE id=?').bind(p.salt,p.hash,sub).run();await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(sub).run();await log(env,u.id,'إعادة تعيين كلمة مرور حساب '+sub);return json({ok:true})
   }
+  if(route==='owner-staff-data'&&method==='GET'){
+   if(u.role!=='owner')return fail('قسم البيانات خاص برئيس التنفيذ فقط.',403);
+   const rows=await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,u.created_at,x.terminated_at,COALESCE(p.permissions_json,'{}') permissions_json,COUNT(t.id) assigned_tasks,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed_tasks FROM users u LEFT JOIN staff_terminations x ON x.user_id=u.id LEFT JOIN staff_area_permissions p ON p.user_id=u.id LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role<>'owner' GROUP BY u.id ORDER BY u.created_at DESC").all();
+   const staff=(rows.results||[]).map(r=>{let saved={};try{saved=JSON.parse(r.permissions_json||'{}')}catch{};const defaults=SFV_AREA_DEFAULTS[r.role]||{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}};return {id:r.id,name:r.name,role:r.role,active:!!r.active,terminated_at:r.terminated_at,assigned_tasks:Number(r.assigned_tasks||0),completed_tasks:Number(r.completed_tasks||0),permissions:{ads:{...defaults.ads,...(saved.ads||{})},mice:{...defaults.mice,...(saved.mice||{})}}}});
+   return json({staff});
+  }
   if(route==='dashboard'&&method==='GET'){
    let staff,departments,tasks,activity;
    if(u.role==='owner'){staff=await env.DB.prepare('SELECT u.id,u.name,u.email,u.role,u.active,d.name department_name,u.department_id,x.terminated_at,x.reason termination_reason FROM users u LEFT JOIN departments d ON d.id=u.department_id LEFT JOIN staff_terminations x ON x.user_id=u.id ORDER BY u.created_at DESC').all();departments=await env.DB.prepare('SELECT * FROM departments ORDER BY name').all();tasks=await env.DB.prepare('SELECT t.*,u.name assignee_name,1 can_update FROM tasks t LEFT JOIN users u ON u.id=t.assignee_id ORDER BY t.created_at DESC').all();activity=await env.DB.prepare('SELECT a.message,a.created_at,u.name user_name FROM activity a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 20').all()}
