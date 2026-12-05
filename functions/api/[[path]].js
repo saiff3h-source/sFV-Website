@@ -560,11 +560,11 @@ export async function onRequest({request,env}) {
   }
   if(route==='attendance'&&method==='POST'){
    const b=await body(request),kind=b.kind;
-   if(!['حضور','انصراف'].includes(kind))return fail('نوع تسجيل غير صحيح.');
+   if(!['حضور','انصراف','غياب'].includes(kind))return fail('نوع تسجيل غير صحيح.');
    const targetId=kind==='حضور'?u.id:String(b.user_id||'');
-   if(kind==='انصراف'){
-    if(!['owner','manager','assistant_manager'].includes(u.role))return fail('تسجيل الانصراف الإداري غير متاح لهذا الحساب.',403);
-    if(!targetId||targetId===u.id)return fail('لا يمكنك تسجيل انصرافك بنفسك.',403);
+   if(kind==='انصراف'||kind==='غياب'){
+    if(!['owner','manager','assistant_manager'].includes(u.role))return fail('تسجيل الانصراف أو الغياب الإداري غير متاح لهذا الحساب.',403);
+    if(!targetId||targetId===u.id)return fail('لا يمكنك تسجيل انصراف أو غياب نفسك من هذا النموذج.',403);
     const target=await env.DB.prepare('SELECT id,role,department_id,active FROM users WHERE id=?').bind(targetId).first();
     if(!target||!target.active)return fail('الحساب المحدد غير موجود أو غير نشط.');
     const allowed=u.role==='owner'
@@ -577,18 +577,19 @@ export async function onRequest({request,env}) {
    const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
    const last=await env.DB.prepare("SELECT kind FROM attendance WHERE user_id=? AND date(datetime(created_at,'+3 hours'))=? ORDER BY created_at DESC LIMIT 1").bind(targetId,day).first();
    if(kind==='حضور'&&last)return fail('تم تسجيل حركة لهذا اليوم بالفعل.',409);
+   if(kind==='غياب'&&last)return fail('توجد حركة مسجلة لهذا الموظف اليوم بالفعل.',409);
    if(kind==='انصراف'&&(!last||last.kind!=='حضور'))return fail('يجب تسجيل الحضور أولاً، ولا يمكن تكرار الانصراف.',409);
    let now;
-   if(kind==='حضور')now=new Date().toISOString();
+   if(kind==='حضور'||kind==='غياب')now=new Date().toISOString();
    else{
     const time=String(b.time||'');
     const timeParts=time.split(':').map(Number);if(timeParts.length!==2||!Number.isInteger(timeParts[0])||!Number.isInteger(timeParts[1])||timeParts[0]<0||timeParts[0]>23||timeParts[1]<0||timeParts[1]>59)return fail('أدخل وقت الانصراف بشكل صحيح.');
     now=new Date(day+'T'+time+':00+03:00').toISOString();
     if(new Date(now).getTime()>Date.now())return fail('لا يمكن تسجيل وقت انصراف في المستقبل.');
    }
-   const note=kind==='انصراف'?'سجل الانصراف بواسطة: '+u.name:String(b.notes||'').slice(0,300);
+   const note=kind==='انصراف'?'سجل الانصراف بواسطة: '+u.name:kind==='غياب'?'سجل الغياب بواسطة: '+u.name:String(b.notes||'').slice(0,300);
    await env.DB.prepare('INSERT INTO attendance(id,user_id,kind,created_at,notes) VALUES(?,?,?,?,?)').bind(id(),targetId,kind,now,note).run();
-   await log(env,u.id,'تسجيل انصراف '+targetId+' بوقت '+(b.time||''));
+   await log(env,u.id,(kind==='غياب'?'تسجيل غياب ':'تسجيل انصراف ')+targetId+(b.time?' بوقت '+b.time:''));
    return json({ok:true,created_at:now})
   }
   if(route==='leaves'&&method==='GET'){
@@ -752,7 +753,11 @@ export async function onRequest({request,env}) {
    if(u.role!=='owner')return fail('قسم البيانات خاص برئيس التنفيذ فقط.',403);
    await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_area_permissions(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
    const rows=await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,u.created_at,x.terminated_at,x.reason termination_reason,COALESCE(p.permissions_json,'{}') permissions_json,COUNT(t.id) assigned_tasks,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed_tasks FROM users u LEFT JOIN staff_terminations x ON x.user_id=u.id LEFT JOIN staff_area_permissions p ON p.user_id=u.id LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role<>'owner' GROUP BY u.id ORDER BY u.created_at DESC").all();
-   const staff=(rows.results||[]).map(r=>{let saved={};try{saved=JSON.parse(r.permissions_json||'{}')}catch{};const defaults=SFV_AREA_DEFAULTS[r.role]||{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}};return {id:r.id,name:r.name,role:r.role,active:!!r.active,terminated_at:r.terminated_at,termination_reason:r.termination_reason||'',assigned_tasks:Number(r.assigned_tasks||0),completed_tasks:Number(r.completed_tasks||0),permissions:{ads:{...defaults.ads,...(saved.ads||{})},mice:{...defaults.mice,...(saved.mice||{})}}}});
+   const attendanceRows=await env.DB.prepare("SELECT user_id,COUNT(DISTINCT CASE WHEN kind='حضور' THEN date(datetime(created_at,'+3 hours')) END) present_days,COUNT(DISTINCT CASE WHEN kind='غياب' THEN date(datetime(created_at,'+3 hours')) END) absent_days,MAX(CASE WHEN kind='حضور' THEN created_at END) last_checkin,MAX(CASE WHEN kind='انصراف' THEN created_at END) last_checkout FROM attendance GROUP BY user_id").all();
+   const attendanceMap=new Map(attendanceRows.results.map(x=>[x.user_id,x]));
+   const hoursRows=await env.DB.prepare("SELECT user_id,SUM(CASE WHEN first_in IS NOT NULL AND last_out IS NOT NULL AND julianday(last_out)>julianday(first_in) THEN (julianday(last_out)-julianday(first_in))*24 ELSE 0 END) work_hours FROM (SELECT user_id,date(datetime(created_at,'+3 hours')) work_day,MIN(CASE WHEN kind='حضور' THEN created_at END) first_in,MAX(CASE WHEN kind='انصراف' THEN created_at END) last_out FROM attendance GROUP BY user_id,date(datetime(created_at,'+3 hours'))) GROUP BY user_id").all();
+   const hoursMap=new Map(hoursRows.results.map(x=>[x.user_id,Number(x.work_hours||0)]));
+   const staff=(rows.results||[]).map(r=>{let saved={};try{saved=JSON.parse(r.permissions_json||'{}')}catch{};const defaults=SFV_AREA_DEFAULTS[r.role]||{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}};const at=attendanceMap.get(r.id)||{};return {id:r.id,name:r.name,role:r.role,active:!!r.active,terminated_at:r.terminated_at,termination_reason:r.termination_reason||'',assigned_tasks:Number(r.assigned_tasks||0),completed_tasks:Number(r.completed_tasks||0),present_days:Number(at.present_days||0),absent_days:Number(at.absent_days||0),work_hours:Number(hoursMap.get(r.id)||0),last_checkin:at.last_checkin||null,last_checkout:at.last_checkout||null,permissions:{ads:{...defaults.ads,...(saved.ads||{})},mice:{...defaults.mice,...(saved.mice||{})}}}});
    return json({staff});
   }
   if(route==='dashboard'&&method==='GET'){
