@@ -260,13 +260,13 @@ async function editAreaPermissions(id){
   const r=await api('staff-area-permissions');staffAreaPermissionData=r;
   const person=data.staff.find(x=>x.id===id);if(!person)return;
   const saved=r.permissions?.[id]||r.defaults?.[person.role]||{};
-  const make=(area,label)=>{const p=saved[area]||{access:false,view:false,add:false,edit:false,delete:false};return '<div class="task"><h4>'+label+'</h4>'+[['access','السماح بالدخول'],['view','العرض'],['add','الإضافة'],['edit','التعديل'],['delete','الحذف']].map(([k,l])=>'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="perm-'+id+'-'+area+'-'+k+'" '+(p[k]?'checked':'')+'> '+l+'</label>').join('')+'</div>'};
+  const make=(area,label)=>{const p=saved[area]||{access:false,view:false,add:false,edit:false,delete:false},keys=area==='ads'?[['access','السماح بالدخول'],['view','العرض'],['edit','تعديل أسعار الباقات']]:[['access','السماح بالدخول'],['view','العرض'],['add','الإضافة'],['edit','التعديل'],['delete','الحذف']];return '<div class="task"><h4>'+label+'</h4>'+keys.map(([k,l])=>'<label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="perm-'+id+'-'+area+'-'+k+'" '+(p[k]?'checked':'')+'> '+l+'</label>').join('')+'</div>'};
   const content='<div class="notice"><b>صلاحيات '+esc(person.name)+'</b><p>تُحدد صلاحيات الإعلانات والماوسات بصورة مستقلة. يجب تفعيل السماح بالدخول قبل أي صلاحية أخرى.</p></div>'+make('ads','منطقة الإعلانات')+make('mice','منطقة الماوسات')+'<button onclick="saveAreaPermissions(\''+id+'\')">حفظ صلاحيات المناطق</button>';
   const panel=$('areaPermissionEditor');panel.innerHTML=content;panel.classList.remove('hidden');panel.scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){alert('تعذر تحميل صلاحيات المناطق: '+e.message)}
 }
 async function saveAreaPermissions(id){
- const permissions={};for(const area of ['ads','mice']){permissions[area]={};for(const key of ['access','view','add','edit','delete'])permissions[area][key]=$('perm-'+id+'-'+area+'-'+key).checked;}
+ const permissions={};for(const area of ['ads','mice']){permissions[area]={};for(const key of ['access','view','add','edit','delete'])permissions[area][key]=!!$('perm-'+id+'-'+area+'-'+key)?.checked;}
  try{await api('staff-area-permissions',{method:'PUT',body:JSON.stringify({user_id:id,permissions})});alert('تم حفظ صلاحيات مناطق العمل.');$('areaPermissionEditor').classList.add('hidden');await refresh()}catch(e){alert(e.message)}
 }
 async function terminateStaff(id){const confirmed=confirm('تأكيد فصل هذا الحساب نهائياً؟ سيتم منع دخوله وإلغاء جلساته، مع الاحتفاظ بمهامه وسجلاته. لا يمكن إعادة تفعيل الحساب بعد الفصل.');if(!confirmed)return;const reason=prompt('سبب الفصل (اختياري):')||'';try{await api('staff/'+id+'/terminate',{method:'POST',body:JSON.stringify({reason})});alert('تم فصل الحساب بنجاح.');await refresh()}catch(e){alert(e.message)}}
