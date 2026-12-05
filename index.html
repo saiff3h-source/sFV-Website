@@ -102,15 +102,26 @@ else chosen=packages.find(p=>p.id==="start");
 const reason=chosen.id==="start"?"مناسبة للبداية والتعريف بمشروعك.":chosen.id==="boost"?"خيار متوازن لزيادة الانتشار.":"أنسب للحملات الأوسع والمدة الأطول.";
 document.getElementById("advisorResult").innerHTML='<div class="notice"><b>اقتراحنا: '+chosen.name+'</b><br>'+reason+'<br><strong>'+money(chosen.price)+' / '+chosen.duration+'</strong><br><button class="btn" type="button" style="margin-top:12px" onclick="addToCart(\''+chosen.id+'\')">أضف الباقة المقترحة إلى السلة</button></div>';
 }
-// First-party anonymous analytics: unique daily visits and active-use events.
+// Anonymous first-party analytics and privacy-conscious field performance sensors.
 (function(){
  try{
   let visitor=localStorage.getItem('sfv_analytics_visitor');
   if(!visitor){visitor=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+'-'+Math.random().toString(16).slice(2));localStorage.setItem('sfv_analytics_visitor',visitor)}
-  const send=kind=>fetch('/api/analytics-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:visitor,event_type:kind}),keepalive:true}).catch(()=>{});
+  const send=(kind)=>fetch('/api/analytics-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:visitor,event_type:kind}),keepalive:true}).catch(()=>{});
+  const metrics={};let sent=false;
+  const report=(metric,value)=>{if(Number.isFinite(value)&&value>=0)metrics[metric]=Math.round(value*1000)/1000};
+  const observers=[];
+  const observe=(type,callback)=>{try{const o=new PerformanceObserver(list=>callback(list.getEntries()));o.observe({type,buffered:true});observers.push(o)}catch(e){}};
+  observe('largest-contentful-paint',entries=>{const x=entries[entries.length-1];if(x)report('lcp',x.startTime)});
+  observe('layout-shift',entries=>{for(const x of entries)if(!x.hadRecentInput)metrics.cls=(metrics.cls||0)+x.value});
+  observe('event',entries=>{for(const x of entries)if(x.interactionId)report('inp',Math.max(metrics.inp||0,x.duration))});
+  const sendMetrics=()=>{if(sent)return;sent=true;const nav=performance.getEntriesByType('navigation')[0];if(nav)report('load',nav.loadEventEnd||nav.duration);for(const [metric,value] of Object.entries(metrics)){fetch('/api/performance-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:visitor,metric,value}),keepalive:true}).catch(()=>{})}observers.forEach(o=>o.disconnect())};
   send('view');
   let marked=false;const mark=()=>{if(marked)return;marked=true;send('active');['click','scroll','input'].forEach(e=>window.removeEventListener(e,mark,true))};
   ['click','scroll','input'].forEach(e=>window.addEventListener(e,mark,{once:true,capture:true,passive:true}));
+  window.addEventListener('pagehide',sendMetrics,{once:true});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')sendMetrics()},{once:true});
+  setTimeout(()=>{if(!sent&&document.visibilityState==='hidden')sendMetrics()},15000);
  }catch(e){console.warn('SFV analytics unavailable')}
 })();
 document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();renderMice();loadMice();updateCount();
