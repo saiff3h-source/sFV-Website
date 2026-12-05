@@ -605,7 +605,7 @@ export async function onRequest({request,env}) {
    return json({ok:true,created_at:now})
   }
   if(route==='leaves'&&method==='GET'){
-   const rows=u.role==='owner'||u.role==='manager'?await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 300').all():u.role==='manager'?await env.DB.prepare("SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE u.department_id=? ORDER BY l.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 100').bind(u.id).all();
+   const rows=u.role==='owner'?await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 300').all():u.role==='manager'?await env.DB.prepare("SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE u.department_id=? ORDER BY l.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 100').bind(u.id).all();
    return json({requests:rows.results})
   }
   if(route==='leaves'&&method==='POST'){
