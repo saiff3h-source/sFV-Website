@@ -69,13 +69,14 @@ let cart=JSON.parse(localStorage.getItem("sfv_cart")||"{}");
 const money=n=>new Intl.NumberFormat("ar-SA").format(n)+" ر.س";
 async function syncPackagePrices(){try{const r=await fetch('/api/prices',{cache:'no-store'});if(!r.ok)return;const d=await r.json();for(const x of d.prices||[]){const p=packages.find(p=>p.id===x.id);if(p&&Number(x.price)>0)p.price=Number(x.price)}renderPackages();syncPackagePrices();if(document.getElementById('cartOverlay')?.classList.contains('open'))renderCart()}catch(e){console.warn('تعذر تحديث الأسعار',e)}}
 function renderPackages(){document.getElementById('packageCards').innerHTML=packages.map((p,i)=>'<article class="card '+(i===1?'featured':'')+'">'+(i===1?'<span class="tag">اختيار مميز</span>':'<span class="tag">'+p.tag+'</span>')+'<h3>'+p.name+'</h3><div class="price">'+money(p.price)+' <small>/ '+p.duration+'</small></div><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn" onclick="addToCart(\''+p.id+'\')">أضف إلى السلة</button></article>').join('')}
-const mice=[
+let mice=[
 {id:'mouse_m90',name:'Logitech M90 سلكي',price:25,tag:'اقتصادي',features:['اتصال USB سلكي','مناسب للاستخدام اليومي','السعر المرجعي: جرير']},
 {id:'mouse_m185',name:'Logitech M185 لاسلكي',price:37,tag:'لاسلكي',features:['اتصال لاسلكي 2.4GHz','مستقبل USB صغير','السعر المرجعي: جرير']},
 {id:'mouse_m190',name:'Logitech M190 لاسلكي',price:48,tag:'حجم كامل',features:['تصميم مريح بحجم كامل','اتصال لاسلكي','السعر المرجعي: eXtra']},
 {id:'mouse_deathadder',name:'Razer DeathAdder Essential',price:109,tag:'للألعاب',features:['ماوس ألعاب سلكي','تصميم مريح','السعر المرجعي: رأس الهرم']}
 ];
 const cartCatalog=[...packages,...mice];
+async function loadMice(){try{const response=await fetch('/api/mice'),data=await response.json();if(response.ok&&Array.isArray(data.mice)){mice.splice(0,mice.length,...data.mice);cartCatalog.splice(packages.length,cartCatalog.length-packages.length,...mice);renderMice();}}catch(error){console.warn('تعذر تحديث قائمة الماوسات',error)}}
 function renderMice(){const box=document.getElementById('mouseCards');if(!box)return;box.innerHTML=mice.map(p=>'<article class="card"><span class="tag">'+p.tag+'</span><h3>🖱️ '+p.name+'</h3><div class="price">'+money(p.price)+'</div><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn" type="button" onclick="addToCart(\''+p.id+'\')">أضف إلى السلة</button></article>').join('')}
 function toggleSecondSection(){const section=document.getElementById('secondSection'),button=document.getElementById('secondSectionBtn');const opening=section.hidden;section.hidden=!opening;button.setAttribute('aria-expanded',String(opening));if(opening){renderMice();section.scrollIntoView({behavior:'smooth',block:'start'})}}
 function save(){localStorage.setItem("sfv_cart",JSON.stringify(cart));updateCount()}
@@ -111,7 +112,7 @@ document.getElementById("advisorResult").innerHTML='<div class="notice"><b>اق�
   ['click','scroll','input'].forEach(e=>window.addEventListener(e,mark,{once:true,capture:true,passive:true}));
  }catch(e){console.warn('SFV analytics unavailable')}
 })();
-document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();renderMice();updateCount();
+document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();renderMice();loadMice();updateCount();
 </script>
 
 </body></html>
