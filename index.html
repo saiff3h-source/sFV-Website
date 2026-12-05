@@ -27,15 +27,15 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--muted);font-s
 </style>
 </head>
 <body>
-<header><div class="wrap nav"><a class="brand" href="#">SF <span>V</span></a><nav><a href="#packages">الباقات</a><a href="#advisor">مساعد الباقة</a><a href="#how">كيف تطلب؟</a><a href="#vip">VIP</a><a href="#rewards">نقاطي ودعوة الأصدقاء</a><a href="#contact">تواصل معنا</a><a href="/tracking.html">متابعة الطلب</a></nav><a class="btn secondary" href="/admin/index.html">الدخول للإدارة</a><button class="btn secondary" onclick="openCart()">السلة (<span id="cartCount">0</span>)</button></div></header>
+<header><div class="wrap nav"><a class="brand" href="#">SF <span>V</span></a><nav><a href="#packages">الباقات</a><a href="#secondSection">الماوسات</a><a href="#advisor">مساعد الباقة</a><a href="#how">كيف تطلب؟</a><a href="#vip">VIP</a><a href="#rewards">نقاطي ودعوة الأصدقاء</a><a href="#contact">تواصل معنا</a><a href="/tracking.html">متابعة الطلب</a></nav><a class="btn secondary" href="/admin/index.html">الدخول للإدارة</a><button class="btn secondary" onclick="openCart()">السلة (<span id="cartCount">0</span>)</button></div></header>
 <main class="wrap">
 <section class="hero">
 <div><div class="eyebrow">حلول إعلانية رقمية</div><h1>خلّ إعلانك <em>يوصل أبعد</em></h1><p>اختر باقة إعلانية تناسب هدفك، أرسل طلبك بسهولة، وسيتواصل معك فريق SF V لتأكيد التفاصيل قبل بدء التنفيذ.</p><a class="btn" href="#packages">استعرض الباقات</a></div>
 <div class="hero-card"><div class="eyebrow">ابدأ بخطوة واضحة</div><div class="big">SF V</div><h2>إعلانك يبدأ من هنا</h2><small>باقات واضحة • طلب سهل • تواصل مباشر</small></div>
 </section>
-<section id="packages"><div class="section-head"><div><h2>الباقات الإعلانية</h2><p>اختر الباقة المناسبة ثم أضفها إلى السلة.</p></div></div><div class="cards" id="packageCards"></div><div style="text-align:center;margin-top:22px"><button class="btn secondary" type="button" id="secondSectionBtn" aria-expanded="false" onclick="toggleSecondSection()">القسم الثاني</button></div>
+<section id="packages"><div class="section-head"><div><h2>الباقات الإعلانية</h2><p>اختر الباقة المناسبة ثم أضفها إلى السلة.</p></div></div><div class="cards" id="packageCards"></div><div style="text-align:center;margin-top:22px"><a class="btn secondary" id="secondSectionBtn" href="#secondSection">تصفح الماوسات</a></div>
 </section>
-<section id="secondSection" hidden>
+<section id="secondSection">
 <div class="section-head"><div><h2>قسم الماوسات</h2><p>ماوسات مختارة بأسعار مرجعية من السوق السعودي.</p></div></div>
 <div class="cards" id="mouseCards"></div>
 <p class="notice">الأسعار استرشادية بالريال السعودي، وقد تتغير حسب المتجر والتوفر والشحن. يتم تأكيد السعر النهائي قبل إتمام الطلب.</p>
@@ -77,7 +77,8 @@ let mice=[
 ];
 const cartCatalog=[...packages,...mice];
 async function loadMice(){try{const response=await fetch('/api/mice'),data=await response.json();if(response.ok&&Array.isArray(data.mice)){mice.splice(0,mice.length,...data.mice);cartCatalog.splice(packages.length,cartCatalog.length-packages.length,...mice);renderMice();}}catch(error){console.warn('تعذر تحديث قائمة الماوسات',error)}}
-function renderMice(){const box=document.getElementById('mouseCards');if(!box)return;box.innerHTML=mice.map(p=>'<article class="card"><span class="tag">'+p.tag+'</span><h3>🖱️ '+p.name+'</h3><div class="price">'+money(p.price)+'</div><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn" type="button" onclick="addToCart(\''+p.id+'\')">أضف إلى السلة</button></article>').join('')}
+function renderMice(){const box=document.getElementById('mouseCards');if(!box)return;box.innerHTML=mice.map(p=>'<article class="card">'+(p.image_data?'<img alt="'+p.name+'" src="'+p.image_data+'" style="width:100%;height:170px;object-fit:contain;border-radius:12px">':'')+'<span class="tag">'+p.tag+'</span><h3>🖱️ '+p.name+'</h3><div class="price">'+money(p.price)+'</div><small>متوسط السوق: '+money(p.market_price||p.price+4)+' · أقل بـ '+(p.discount_amount||4)+' ريالات</small><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><button class="btn mouse-add" type="button" data-mouse-id="'+p.id+'">أضف إلى السلة</button></article>').join('');box.querySelectorAll('.mouse-add').forEach(b=>b.addEventListener('click',()=>addToCart(b.dataset.mouseId)))}
+
 function toggleSecondSection(){const section=document.getElementById('secondSection'),button=document.getElementById('secondSectionBtn');const opening=section.hidden;section.hidden=!opening;button.setAttribute('aria-expanded',String(opening));if(opening){renderMice();section.scrollIntoView({behavior:'smooth',block:'start'})}}
 function save(){localStorage.setItem("sfv_cart",JSON.stringify(cart));updateCount()}
 function updateCount(){let n=Object.values(cart).reduce((a,b)=>a+b,0);document.getElementById("cartCount").textContent=n;document.getElementById("cartCount2").textContent=n}
