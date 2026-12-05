@@ -154,7 +154,7 @@ export async function onRequest({request,env}) {
    await rateFailure(env,writeKey,120,windowMs);
   }
  try {
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_area_permissions(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
+  if(['staff-area-permissions','mice','prices'].includes(route))await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_area_permissions(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   if(route==='mice'&&method==='GET'){const rows=await env.DB.prepare('SELECT id,name,price,tag,features_json,market_price,discount_amount,image_data FROM store_mice WHERE active=1 ORDER BY rowid').all();return json({mice:rows.results.map(m=>({...m,features:(()=>{try{return JSON.parse(m.features_json)}catch{return []}})()}))})}
   if(route==='prices'&&method==='GET'){const rows=await env.DB.prepare("SELECT package_id id,package_name name,price FROM package_prices ORDER BY CASE package_id WHEN 'start' THEN 1 WHEN 'boost' THEN 2 ELSE 3 END").all();return json({prices:rows.results})}
   if(route==='status'&&method==='GET'){const x=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first();return json({initialized:x.n>0})}
