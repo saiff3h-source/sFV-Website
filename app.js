@@ -3,19 +3,20 @@ const $=id=>document.getElementById(id);
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
 let me=null, data={};
 updateSFVClock();setInterval(updateSFVClock,1000);
-const sfvPerformance={samples:[],slow:[],lastApiMs:0};
+const sfvPerformance={samples:[],slow:[],lastApiMs:0,failures:0,requests:0};
 function sfvPerformanceSensor(path,elapsed,ok){
- sfvPerformance.lastApiMs=Math.round(elapsed);
- sfvPerformance.samples.push(elapsed);if(sfvPerformance.samples.length>20)sfvPerformance.samples.shift();
+ sfvPerformance.lastApiMs=Math.round(elapsed);sfvPerformance.requests++;if(!ok)sfvPerformance.failures++;
+ sfvPerformance.samples.push(elapsed);if(sfvPerformance.samples.length>30)sfvPerformance.samples.shift();
  if(elapsed>1200){sfvPerformance.slow.push({path:String(path).slice(0,40),ms:Math.round(elapsed),at:Date.now()});if(sfvPerformance.slow.length>8)sfvPerformance.slow.shift()}
  const el=$('performanceStatus');
  if(el){
   const conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   const net=conn?.effectiveType?(' · '+conn.effectiveType):'';
   const avg=Math.round(sfvPerformance.samples.reduce((a,b)=>a+b,0)/sfvPerformance.samples.length);
-  el.textContent='مستشعر الأداء: '+(avg<450?'سريع':avg<1200?'مستقر':'بطيء')+' · '+avg+'ms'+net;
-  el.title='متوسط زمن استجابة طلبات الإدارة؛ لا يجمع بيانات شخصية.';
-  el.style.color=avg<450?'#55e6c1':avg<1200?'#c5f36a':'#ff8585';
+  const failed=sfvPerformance.failures?(' · أخطاء '+sfvPerformance.failures):'';
+  el.textContent='مستشعر الإدارة: '+(sfvPerformance.failures?'يراقب أخطاء الاتصال':avg<450?'سريع':avg<1200?'مستقر':'بطيء')+' · '+avg+'ms'+net+failed;
+  el.title='متوسط زمن استجابة آخر 30 طلب إدارة مع عدّاد أخطاء الاتصال؛ القياس محلي داخل جلسة الإدارة.';
+  el.style.color=sfvPerformance.failures?'#ff8585':avg<450?'#55e6c1':avg<1200?'#c5f36a':'#ff8585';
  }
 }
 const sfvFaults=[];
@@ -219,6 +220,13 @@ async function loadBusinessAnalytics(){
   $('baTomorrow').textContent=moneySAR(f.tomorrow_revenue||0);
   $('baTomorrowDate').textContent=f.tomorrow_date?'لليوم التالي: '+f.tomorrow_date:'يتحدث التاريخ تلقائياً كل يوم';
   $('baHistory').innerHTML=(d.history||[]).map(x=>'<div class="task"><b>'+esc(x.day)+'</b> · زوار '+Number(x.visitors||0)+' · نشطون '+Number(x.active_users||0)+' · طلبات '+Number(x.submitted_orders||0)+' · مدفوعة '+Number(x.paid_orders||0)+' · إيراد '+moneySAR(x.paid_revenue||0)+'</div>').join('')||'<p class="muted">لا توجد بيانات كافية بعد.</p>';
+  const perf=d.performance||{},fmt=(key,digits=0)=>{const x=perf[key];return x&&x.samples?Number(x.average).toFixed(digits):'لا توجد قياسات بعد'},quality=(key,good,warning)=>{const x=perf[key];if(!x||!x.samples)return 'بانتظار البيانات';return x.average<=good?'جيد':x.average<=warning?'يحتاج تحسين':'بطيء'}; 
+  $('baLcp').textContent=fmt('lcp')==='لا توجد قياسات بعد'?'—':fmt('lcp')+' ms';
+  $('baInp').textContent=fmt('inp')==='لا توجد قياسات بعد'?'—':fmt('inp')+' ms';
+  $('baCls').textContent=fmt('cls',3);
+  $('baLoad').textContent=fmt('load')==='لا توجد قياسات بعد'?'—':fmt('load')+' ms';
+  $('baPerfSamples').textContent=Object.values(perf).reduce((n,x)=>n+Number(x.samples||0),0).toLocaleString('ar-SA');
+  $('baPerfNote').textContent='LCP: '+quality('lcp',2500,4000)+' · INP: '+quality('inp',200,500)+' · CLS: '+quality('cls',0.1,0.25)+'. القياسات مجهولة الهوية ومجمعة من زيارات الموقع خلال آخر 7 أيام.';
   note.textContent='التوقعات مبنية على متوسط آخر 7 أيام من الإيرادات المسجلة بحالة «مدفوع» فقط. تتبع الزوار يبدأ من تاريخ تفعيل الميزة. الطلبات التي ترسل عبر واتساب لا تثبت الدفع تلقائياً. هذه توقعات إيراد وليست صافي ربح؛ يلزم تسجيل التكاليف لحساب الربح.';
  }catch(e){note.textContent='تعذر تحميل المؤشرات: '+e.message}
 }
