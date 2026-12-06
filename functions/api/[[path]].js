@@ -882,16 +882,30 @@ export async function onRequest({request,env}) {
    const target=await env.DB.prepare('SELECT id,role FROM users WHERE id=?').bind(sub).first();if(!target||target.role==='owner')return fail('الحساب غير موجود أو لا يمكن تعديله.');
    const p=await hashPassword(b.password);await env.DB.prepare('UPDATE users SET password_salt=?,password_hash=? WHERE id=?').bind(p.salt,p.hash,sub).run();await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(sub).run();await log(env,u.id,'إعادة تعيين كلمة مرور حساب '+sub);return json({ok:true})
   }
+  if(route==='owner-staff-records'&&method==='POST'){
+   if(u.role!=='owner')return fail('السجل السري للموظفين خاص برئيس التنفيذ فقط.',403);
+   const b=await body(request),userId=String(b.user_id||''),type=String(b.record_type||''),details=String(b.details||'').trim();
+   if(!['merit','note'].includes(type)||details.length<3||details.length>1000)return fail('تحقق من نوع السجل والتفاصيل (3 إلى 1000 حرف).');
+   const target=await env.DB.prepare("SELECT id FROM users WHERE id=? AND role<>'owner'").bind(userId).first();
+   if(!target)return fail('الموظف غير موجود.');
+   await env.DB.prepare('CREATE TABLE IF NOT EXISTS owner_staff_records(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_by TEXT NOT NULL,record_type TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL)').run();
+   const recordId=id(),createdAt=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO owner_staff_records(id,user_id,created_by,record_type,details,created_at) VALUES(?,?,?,?,?,?)').bind(recordId,userId,u.id,type,details,createdAt).run();
+   await log(env,u.id,'إضافة سجل '+(type==='merit'?'إنجاز إيجابي':'ملاحظة / مخالفة')+' للموظف '+userId);
+   return json({ok:true,id:recordId,created_at:createdAt});
+  }
   if(route==='owner-staff-data'&&method==='GET'){
    if(u.role!=='owner')return fail('قسم البيانات خاص برئيس التنفيذ فقط.',403);
    await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_area_permissions(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
+   await env.DB.prepare('CREATE TABLE IF NOT EXISTS owner_staff_records(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,created_by TEXT NOT NULL,record_type TEXT NOT NULL,details TEXT NOT NULL,created_at TEXT NOT NULL)').run();
    const rows=await env.DB.prepare("SELECT u.id,u.name,u.role,u.active,u.created_at,x.terminated_at,x.reason termination_reason,COALESCE(p.permissions_json,'{}') permissions_json,COUNT(t.id) assigned_tasks,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed_tasks FROM users u LEFT JOIN staff_terminations x ON x.user_id=u.id LEFT JOIN staff_area_permissions p ON p.user_id=u.id LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role<>'owner' GROUP BY u.id ORDER BY u.created_at DESC").all();
    const attendanceRows=await env.DB.prepare("SELECT user_id,COUNT(DISTINCT CASE WHEN kind='حضور' THEN date(datetime(created_at,'+3 hours')) END) present_days,COUNT(DISTINCT CASE WHEN kind='غياب' THEN date(datetime(created_at,'+3 hours')) END) absent_days,MAX(CASE WHEN kind='حضور' THEN created_at END) last_checkin,MAX(CASE WHEN kind='انصراف' THEN created_at END) last_checkout FROM attendance GROUP BY user_id").all();
    const attendanceMap=new Map(attendanceRows.results.map(x=>[x.user_id,x]));
    const hoursRows=await env.DB.prepare("SELECT user_id,SUM(CASE WHEN first_in IS NOT NULL AND last_out IS NOT NULL AND julianday(last_out)>julianday(first_in) THEN (julianday(last_out)-julianday(first_in))*24 ELSE 0 END) work_hours FROM (SELECT user_id,date(datetime(created_at,'+3 hours')) work_day,MIN(CASE WHEN kind='حضور' THEN created_at END) first_in,MAX(CASE WHEN kind='انصراف' THEN created_at END) last_out FROM attendance GROUP BY user_id,date(datetime(created_at,'+3 hours'))) GROUP BY user_id").all();
    const hoursMap=new Map(hoursRows.results.map(x=>[x.user_id,Number(x.work_hours||0)]));
    const staff=(rows.results||[]).map(r=>{let saved={};try{saved=JSON.parse(r.permissions_json||'{}')}catch{};const defaults=SFV_AREA_DEFAULTS[r.role]||{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}};const at=attendanceMap.get(r.id)||{};return {id:r.id,name:r.name,role:r.role,active:!!r.active,terminated_at:r.terminated_at,termination_reason:r.termination_reason||'',assigned_tasks:Number(r.assigned_tasks||0),completed_tasks:Number(r.completed_tasks||0),present_days:Number(at.present_days||0),absent_days:Number(at.absent_days||0),work_hours:Number(hoursMap.get(r.id)||0),last_checkin:at.last_checkin||null,last_checkout:at.last_checkout||null,permissions:{ads:{...defaults.ads,...(saved.ads||{})},mice:{...defaults.mice,...(saved.mice||{})}}}});
-   return json({staff});
+   const recordRows=await env.DB.prepare('SELECT r.id,r.user_id,r.record_type,r.details,r.created_at,u.name created_by_name FROM owner_staff_records r LEFT JOIN users u ON u.id=r.created_by ORDER BY r.created_at DESC').all();
+   return json({staff,records:recordRows.results||[]});
   }
   if(route==='dashboard'&&method==='GET'){
    let staff,departments,tasks,activity;
