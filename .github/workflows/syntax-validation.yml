@@ -6,17 +6,33 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: sfv-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   javascript-syntax:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Check patch whitespace
+        run: git diff --check
       - name: Validate browser JavaScript
         run: node --check app.js
+      - name: Validate shared authorization helpers
+        run: node --check functions/_lib/core.js
+      - name: Validate Pages middleware
+        run: node --check functions/_middleware.js
       - name: Validate Cloudflare Pages API
         run: node --check 'functions/api/[[path]].js'
