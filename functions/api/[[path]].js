@@ -260,10 +260,9 @@ export async function onRequest({request,env}) {
     const product=await env.DB.prepare('SELECT id,price FROM store_mice WHERE id=? AND active=1').bind(proposal.product_id).first();
     if(!product)return fail('المنتج لم يعد موجوداً؛ لم يتغير أي سعر.',409);
     if(Math.round(Number(product.price)*100)!==Math.round(Number(proposal.old_price)*100))return fail('تغير سعر المنتج منذ إنشاء الاقتراح. حدّث بيانات المنتج وأنشئ اقتراحاً جديداً.',409);
-    await env.DB.batch([
-     env.DB.prepare('UPDATE store_mice SET price=?,market_price=?,discount_amount=?,updated_at=? WHERE id=? AND price=?').bind(Number(proposal.proposed_price),Number(proposal.market_price),Number(proposal.discount_amount),now,proposal.product_id,Number(proposal.old_price)),
-     env.DB.prepare('UPDATE market_price_proposals SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي')
-    ]);
+    const applied=await env.DB.prepare('UPDATE store_mice SET price=?,market_price=?,discount_amount=?,updated_at=? WHERE id=? AND price=?').bind(Number(proposal.proposed_price),Number(proposal.market_price),Number(proposal.discount_amount),now,proposal.product_id,Number(proposal.old_price)).run();
+    if(Number(applied?.meta?.changes||0)!==1)return fail('لم يتم تحديث المنتج لأن بياناته تغيرت. حدّث القائمة وأنشئ اقتراحاً جديداً.',409);
+    await env.DB.prepare('UPDATE market_price_proposals SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي').run();
     await log(env,u.id,'اعتماد سعر سوق وتحديث سعر المنتج: '+proposal.product_name+' إلى '+proposal.proposed_price+' ريال');
    }else{
     await env.DB.prepare('UPDATE market_price_proposals SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي').run();
