@@ -9,3 +9,13 @@ database_id = "de4e99dd-f56a-47b3-b270-e30907fb4bdb"
 
 [ai]
 binding = "AI"
+
+[previews]
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "sfv-admin-db1"
+database_id = "30ceb4f8-7b82-461d-836e-1823635b3d27"
+
+[previews.ai]
+binding = "AI"
