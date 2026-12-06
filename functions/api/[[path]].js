@@ -249,7 +249,14 @@ export async function onRequest({request,env}) {
    const rows=u.role==='owner'
     ?await env.DB.prepare('SELECT p.*,a.name submitted_by_name FROM market_price_proposals p JOIN users a ON a.id=p.submitted_by ORDER BY p.simulation DESC,CASE WHEN p.status=? THEN 0 ELSE 1 END,p.created_at DESC LIMIT 300').bind('بانتظار موافقة الرئيس التنفيذي').all()
     :await env.DB.prepare('SELECT * FROM market_price_proposals WHERE submitted_by=? AND simulation=0 ORDER BY created_at DESC LIMIT 100').bind(u.id).all();
-   return json({proposals:rows.results||[]});
+   const proposals=(rows.results||[]).map(p=>{
+    if(Number(p.simulation)!==1)return p;
+    const oldPrice=Number(p.old_price),marketPrice=Number(p.market_price),discount=Number(p.discount_amount);
+    const comparisonBase=Math.min(oldPrice,marketPrice);
+    const proposed=Math.round((comparisonBase-discount)*100)/100;
+    return {...p,comparison_base:comparisonBase,proposed_price:proposed};
+   });
+   return json({proposals});
   }
   if(route==='market-price-proposals'&&method==='POST'){
    const b=await body(request),simulation=b.simulation===true;
