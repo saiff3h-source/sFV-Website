@@ -222,6 +222,89 @@ export async function onRequest({request,env}) {
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS secret_agent_requests(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_proposals(id TEXT PRIMARY KEY,product_id TEXT NOT NULL,product_name TEXT NOT NULL,old_price REAL NOT NULL,market_price REAL NOT NULL,proposed_price REAL NOT NULL,discount_amount INTEGER NOT NULL,source_name TEXT NOT NULL,source_url TEXT NOT NULL,observed_at TEXT NOT NULL,submitted_by TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
+  const proposalCols=await env.DB.prepare('PRAGMA table_info(market_price_proposals)').all();
+  if(!proposalCols.results.some(c=>c.name==='product_type'))await env.DB.prepare("ALTER TABLE market_price_proposals ADD COLUMN product_type TEXT NOT NULL DEFAULT 'mice'").run();
+  if(!proposalCols.results.some(c=>c.name==='simulation'))await env.DB.prepare('ALTER TABLE market_price_proposals ADD COLUMN simulation INTEGER NOT NULL DEFAULT 0').run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_catalog(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('ram','storage','cpu','gpu')),name TEXT NOT NULL,current_price REAL NOT NULL CHECK(current_price>=1),discount_amount INTEGER NOT NULL DEFAULT 4,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_market_price_catalog_category ON market_price_catalog(category,active)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_market_price_proposals_status_created ON market_price_proposals(status,created_at)').run();
+  if(route==='market-price-catalog'&&['GET','POST'].includes(method)){
+   if(!['owner','secret_agent'].includes(u.role))return fail('كتالوج أسعار السوق متاح للرئيس التنفيذي والعميل السري فقط.',403);
+   if(method==='GET'){
+    const rows=await env.DB.prepare('SELECT id,category,name,current_price,discount_amount FROM market_price_catalog WHERE active=1 ORDER BY category,name').all();
+    return json({items:(rows.results||[]).map(x=>({...x,product_type:x.category})),categories:['ram','storage','cpu','gpu']});
+   }
+   if(u.role!=='owner')return fail('إضافة منتجات الكتالوج متاحة لرئيس التنفيذ فقط.',403);
+   const b=await body(request),category=String(b.category||''),name=String(b.name||'').trim(),price=Number(b.current_price),discount=Number(b.discount_amount||4);
+   if(!['ram','storage','cpu','gpu'].includes(category))return fail('اختر فئة صحيحة: RAM أو SSD/HDD أو CPU أو GPU.');
+   if(!name||name.length>120||!Number.isFinite(price)||price<1||price>1000000||Math.round(price*100)!==price*100||![3,4,5].includes(discount))return fail('أدخل اسم المنتج وسعره الصحيح، والخصم 3 أو 4 أو 5 ريالات.');
+   const rid=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO market_price_catalog(id,category,name,current_price,discount_amount,active,created_by,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?,?)').bind(rid,category,name,price,discount,u.id,now,now).run();
+   await log(env,u.id,'إضافة منتج إلى كتالوج أسعار السوق: '+name);
+   return json({ok:true,id:rid});
+  }
+  if(route==='market-price-proposals'&&method==='GET'){
+   if(!['owner','secret_agent'].includes(u.role))return fail('طلبات أسعار السوق متاحة لرئيس التنفيذ والعميل السري فقط.',403);
+   const rows=u.role==='owner'
+    ?await env.DB.prepare('SELECT p.*,a.name submitted_by_name FROM market_price_proposals p JOIN users a ON a.id=p.submitted_by ORDER BY p.simulation DESC,CASE WHEN p.status=? THEN 0 ELSE 1 END,p.created_at DESC LIMIT 300').bind('بانتظار موافقة الرئيس التنفيذي').all()
+    :await env.DB.prepare('SELECT * FROM market_price_proposals WHERE submitted_by=? AND simulation=0 ORDER BY created_at DESC LIMIT 100').bind(u.id).all();
+   const proposals=(rows.results||[]).map(p=>{
+    if(Number(p.simulation)!==1)return p;
+    const oldPrice=Number(p.old_price),marketPrice=Number(p.market_price),discount=Number(p.discount_amount);
+    const comparisonBase=Math.min(oldPrice,marketPrice);
+    const proposed=Math.round((comparisonBase-discount)*100)/100;
+    return {...p,comparison_base:comparisonBase,proposed_price:proposed};
+   });
+   return json({proposals});
+  }
+  if(route==='market-price-proposals'&&method==='POST'){
+   const b=await body(request),simulation=b.simulation===true;
+   if(simulation?u.role!=='owner':u.role!=='secret_agent')return fail(simulation?'المحاكاة متاحة لرئيس التنفيذ فقط.':'إرسال مرجع سعر السوق مخصص للعميل السري فقط.',403);
+   const productId=String(b.product_id||'').trim(),productType=String(b.product_type||'mice'),marketPrice=Number(b.market_price),sourceName=String(b.source_name||'').trim(),sourceUrl=String(b.source_url||'').trim(),observedAt=String(b.observed_at||'').trim();
+   if(!productId||!['mice','ram','storage','cpu','gpu'].includes(productType)||!Number.isFinite(marketPrice)||marketPrice<1||marketPrice>1000000||Math.round(marketPrice*100)!==marketPrice*100)return fail('أدخل منتجاً وفئة وسعر سوق صحيحين.');
+   if(!sourceName||sourceName.length>100||!observedAt||!Number.isFinite(Date.parse(observedAt)))return fail('أدخل اسم المصدر وتاريخ رصد صحيحين.');
+   let parsedUrl;try{parsedUrl=new URL(sourceUrl)}catch{return fail('أدخل رابط المصدر الصحيح.')}
+   if(parsedUrl.protocol!=='https:'||sourceUrl.length>500)return fail('يجب أن يكون رابط المصدر آمناً ويبدأ بـ HTTPS.');
+   const age=Date.now()-Date.parse(observedAt+'T12:00:00Z');if(age < -86400000 || age > 30*86400000)return fail('تاريخ الرصد يجب ألا يكون في المستقبل أو أقدم من 30 يوماً.');
+   const product=productType==='mice'
+    ?await env.DB.prepare('SELECT id,name,price current_price,discount_amount FROM store_mice WHERE id=? AND active=1').bind(productId).first()
+    :await env.DB.prepare('SELECT id,name,current_price,discount_amount FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(productId,productType).first();
+   if(!product)return fail('المنتج غير موجود أو غير نشط.',404);
+   const discount=[3,4,5].includes(Number(product.discount_amount))?Number(product.discount_amount):4,comparisonBase=Math.min(Number(product.current_price),marketPrice),proposed=Math.round((comparisonBase-discount)*100)/100;
+   if(proposed<1)return fail('سعر السوق منخفض جداً لحساب سعر البيع المقترح بهذا الخصم.');
+   const rid=id(),now=new Date().toISOString(),status=simulation?'محاكاة — لا تؤثر على الأسعار':'بانتظار موافقة الرئيس التنفيذي';
+   await env.DB.prepare('INSERT INTO market_price_proposals(id,product_id,product_name,old_price,market_price,proposed_price,discount_amount,source_name,source_url,observed_at,submitted_by,status,created_at,product_type,simulation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid,product.id,product.name,Number(product.current_price),marketPrice,proposed,discount,sourceName,parsedUrl.toString(),observedAt,u.id,status,now,productType,simulation?1:0).run();
+   await log(env,u.id,(simulation?'محاكاة إرسال':'إرسال')+' مرجع سعر سوق: '+product.name);
+   return json({ok:true,id:rid,status,simulation,old_price:Number(product.current_price),market_price:marketPrice,comparison_base:comparisonBase,proposed_price:proposed,discount_amount:discount});
+  }
+  if(route==='market-price-proposals'&&sub&&method==='PATCH'){
+   if(u.role!=='owner')return fail('اعتماد أسعار السوق متاح لرئيس التنفيذ فقط.',403);
+   const b=await body(request),status=String(b.status||''),note=String(b.note||'').trim().slice(0,500)||null;
+   if(!['موافق عليه','مرفوض'].includes(status))return fail('اختر الموافقة أو الرفض.');
+   const proposal=await env.DB.prepare('SELECT * FROM market_price_proposals WHERE id=?').bind(sub).first();
+   if(!proposal)return fail('اقتراح السعر غير موجود.',404);
+   if(proposal.simulation===1)return fail('هذا اقتراح محاكاة ولا يمكنه تغيير أي سعر.',403);
+   if(proposal.status!=='بانتظار موافقة الرئيس التنفيذي')return fail('تمت مراجعة هذا الاقتراح مسبقاً.',409);
+   const now=new Date().toISOString();
+   if(status==='موافق عليه'){
+    const product=proposal.product_type==='mice'
+     ?await env.DB.prepare('SELECT id,price current_price FROM store_mice WHERE id=? AND active=1').bind(proposal.product_id).first()
+     :await env.DB.prepare('SELECT id,current_price FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(proposal.product_id,proposal.product_type).first();
+    if(!product)return fail('المنتج لم يعد موجوداً؛ لم يتغير أي سعر.',409);
+    if(Math.round(Number(product.current_price)*100)!==Math.round(Number(proposal.old_price)*100))return fail('تغير سعر المنتج منذ إنشاء الاقتراح. حدّث بيانات المنتج وأنشئ اقتراحاً جديداً.',409);
+    const applied=proposal.product_type==='mice'
+     ?await env.DB.prepare('UPDATE store_mice SET price=?,market_price=?,discount_amount=?,updated_at=? WHERE id=? AND price=?').bind(Number(proposal.proposed_price),Number(proposal.market_price),Number(proposal.discount_amount),now,proposal.product_id,Number(proposal.old_price)).run()
+     :await env.DB.prepare('UPDATE market_price_catalog SET current_price=?,updated_at=? WHERE id=? AND category=? AND current_price=?').bind(Number(proposal.proposed_price),now,proposal.product_id,proposal.product_type,Number(proposal.old_price)).run();
+    if(Number(applied?.meta?.changes||0)!==1)return fail('لم يتم تحديث المنتج لأن بياناته تغيرت. حدّث القائمة وأنشئ اقتراحاً جديداً.',409);
+    await env.DB.prepare('UPDATE market_price_proposals SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي').run();
+    await log(env,u.id,'اعتماد سعر سوق وتحديث سعر المنتج: '+proposal.product_name+' إلى '+proposal.proposed_price+' ريال');
+   }else{
+    await env.DB.prepare('UPDATE market_price_proposals SET status=?,reviewed_at=?,reviewed_by=?,review_note=? WHERE id=? AND status=?').bind(status,now,u.id,note,sub,'بانتظار موافقة الرئيس التنفيذي').run();
+    await log(env,u.id,'رفض اقتراح سعر السوق: '+proposal.product_name);
+   }
+   return json({ok:true,status,reviewed_at:now,applied:status==='موافق عليه'});
+  }
   if(route==='secret-staff'&&['GET','POST'].includes(method)){
    if(!['owner','secret_agent'].includes(u.role))return fail('قسم الموظفين السريين متاح للرئيس التنفيذي والعميل السري فقط.',403);
    if(method==='GET'){const rows=await env.DB.prepare("SELECT id,name,active,created_at FROM users WHERE role='secret_employee' AND id NOT IN (SELECT user_id FROM staff_terminations) ORDER BY created_at DESC LIMIT 7").all();return json({staff:rows.results||[],limit:7});}
