@@ -305,25 +305,41 @@ function secretAgentRequestSummary(x){
 async function loadMarketPriceProposals(){
  if(!['owner','secret_agent'].includes(me?.role))return;
  const list=$('marketPriceProposalList');if(!list)return;
- $('marketPriceAgentForm')?.classList.toggle('hidden',me.role!=='secret_agent');list.textContent='جارٍ تحميل اقتراحات أسعار السوق…';
+ $('marketPriceAgentForm')?.classList.toggle('hidden',me.role!=='secret_agent');
+ $('marketPriceSimulationForm')?.classList.toggle('hidden',me.role!=='owner');
+ $('marketCatalogForm')?.classList.toggle('hidden',me.role!=='owner');
+ list.textContent='جارٍ تحميل اقتراحات أسعار السوق…';
  try{
-  const [r,m]=await Promise.all([api('market-price-proposals'),api('mice')]);
-  if(me.role==='secret_agent'){
-   const select=$('marketProductSelect'),old=select.value;
-   select.innerHTML=(m.mice||[]).map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — السعر الحالي '+moneySAR(x.price)+'</option>').join('');
-   if(old&&[...select.options].some(o=>o.value===old))select.value=old;
-   if(!$('marketObservedAt').value)$('marketObservedAt').value=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
-  }
+  const [r,m,c]=await Promise.all([api('market-price-proposals'),api('mice'),api('market-price-catalog')]);
+  const options=[...(m.mice||[]).map(x=>({id:x.id,type:'mice',name:x.name,price:x.price})),...(c.items||[]).map(x=>({id:x.id,type:x.product_type,name:x.name,price:x.current_price}))];
+  const fillSelect=(id)=>{const select=$(id);if(!select)return;const old=select.value;select.innerHTML=options.map(x=>'<option value="'+esc(x.type+':'+x.id)+'">'+esc(({mice:'ماوس',ram:'RAM',storage:'SSD/HDD',cpu:'CPU',gpu:'GPU'})[x.type]+' · '+x.name+' — '+moneySAR(x.price))+'</option>').join('');if(old&&[...select.options].some(o=>o.value===old))select.value=old;};
+  if(me.role==='secret_agent')fillSelect('marketProductSelect');
+  if(me.role==='owner')fillSelect('marketSimulationProductSelect');
+  for(const id of ['marketObservedAt','marketSimulationObservedAt'])if($(id)&&!$(id).value)$(id).value=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
   const proposals=r.proposals||[];
-  list.innerHTML=proposals.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.product_name)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>السعر الحالي: <b>'+moneySAR(x.old_price)+'</b> · سعر السوق المرصود: <b>'+moneySAR(x.market_price)+'</b> · السعر المقترح: <b>'+moneySAR(x.proposed_price)+'</b></p><p>المصدر: '+esc(x.source_name)+' · <a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">فتح المصدر</a></p><small>تاريخ الرصد: '+esc(x.observed_at)+' · أُرسل: '+esc(formatDate(x.created_at))+(x.submitted_by_name?' · بواسطة '+esc(x.submitted_by_name):'')+'</small>'+(me.role==='owner'&&x.status==='بانتظار موافقة الرئيس التنفيذي'?'<div class="row"><button data-id="'+esc(x.id)+'" data-status="موافق عليه" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">موافقة وتحديث السعر</button><button class="secondary" data-id="'+esc(x.id)+'" data-status="مرفوض" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">رفض الاقتراح</button></div>':'')+(x.review_note?'<p class="muted">ملاحظة المراجعة: '+esc(x.review_note)+'</p>':'')+'</article>').join('')||'<p class="muted">لا توجد اقتراحات أسعار حتى الآن.</p>';
-  return me.role==='owner'?proposals.filter(x=>x.status==='بانتظار موافقة الرئيس التنفيذي').length:0;
+  list.innerHTML=proposals.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.product_name)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>الفئة: '+esc(({mice:'ماوسات',ram:'RAM',storage:'SSD/HDD',cpu:'معالجات',gpu:'كروت شاشة'})[x.product_type]||'ماوسات')+' · السعر الحالي: <b>'+moneySAR(x.old_price)+'</b> · سعر السوق المرصود: <b>'+moneySAR(x.market_price)+'</b> · السعر المقترح: <b>'+moneySAR(x.proposed_price)+'</b></p><p>المصدر: '+esc(x.source_name)+' · <a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">فتح المصدر</a></p><small>تاريخ الرصد: '+esc(x.observed_at)+' · أُرسل: '+esc(formatDate(x.created_at))+(x.submitted_by_name?' · بواسطة '+esc(x.submitted_by_name):'')+'</small>'+(x.simulation?'<p class="muted">محاكاة تجريبية محفوظة للمراجعة التقنية فقط؛ لا يمكن اعتمادها ولا تغيّر سعر أي منتج.</p>':(me.role==='owner'&&x.status==='بانتظار موافقة الرئيس التنفيذي'?'<div class="row"><button data-id="'+esc(x.id)+'" data-status="موافق عليه" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">موافقة وتحديث السعر</button><button class="secondary" data-id="'+esc(x.id)+'" data-status="مرفوض" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">رفض الاقتراح</button></div>':''))+(x.review_note?'<p class="muted">ملاحظة المراجعة: '+esc(x.review_note)+'</p>':'')+'</article>').join('')||'<p class="muted">لا توجد اقتراحات أسعار حتى الآن.</p>';
+  return me.role==='owner'?proposals.filter(x=>x.status==='بانتظار موافقة الرئيس التنفيذي'&&!x.simulation).length:0;
  }catch(e){list.textContent='تعذر تحميل الاقتراحات: '+e.message;return 0}
 }
 async function submitMarketPriceProposal(){
  if(me?.role!=='secret_agent')return;
- const payload={product_id:$('marketProductSelect').value,market_price:Number($('marketObservedPrice').value),source_name:$('marketSourceName').value.trim(),source_url:$('marketSourceUrl').value.trim(),observed_at:$('marketObservedAt').value};
+ const selected=$('marketProductSelect').value.split(':'),payload={product_type:selected[0],product_id:selected.slice(1).join(':'),market_price:Number($('marketObservedPrice').value),source_name:$('marketSourceName').value.trim(),source_url:$('marketSourceUrl').value.trim(),observed_at:$('marketObservedAt').value};
  if(!payload.product_id||!Number.isFinite(payload.market_price)||payload.market_price<1||!payload.source_name||!payload.source_url||!payload.observed_at)return alert('أكمل بيانات المنتج والسعر والمصدر والتاريخ.');
  try{const r=await api('market-price-proposals',{method:'POST',body:JSON.stringify(payload)});$('marketPriceAgentMessage').innerHTML='<div class="notice">تم إرسال الاقتراح للمراجعة. السعر الحالي '+moneySAR(r.old_price)+'، والسعر المقترح '+moneySAR(r.proposed_price)+'. لم يتغير سعر البيع.</div>';$('marketObservedPrice').value='';$('marketSourceName').value='';$('marketSourceUrl').value='';await loadMarketPriceProposals()}catch(e){$('marketPriceAgentMessage').innerHTML='<div class="notice error">'+esc(e.message)+'</div>'}
+}
+async function submitMarketPriceSimulation(){
+ if(me?.role!=='owner')return;
+ const selected=$('marketSimulationProductSelect').value.split(':'),payload={product_type:selected[0],product_id:selected.slice(1).join(':'),market_price:Number($('marketSimulationObservedPrice').value),source_name:$('marketSimulationSourceName').value.trim(),source_url:$('marketSimulationSourceUrl').value.trim(),observed_at:$('marketSimulationObservedAt').value,simulation:true};
+ const out=$('marketPriceSimulationMessage');
+ if(!payload.product_id||!Number.isFinite(payload.market_price)||payload.market_price<1||!payload.source_name||!payload.source_url||!payload.observed_at){out.textContent='أكمل بيانات المنتج والسعر والمصدر والتاريخ.';return}
+ try{const r=await api('market-price-proposals',{method:'POST',body:JSON.stringify(payload)});out.innerHTML='<div class="notice">نجحت المحاكاة. السعر الحالي '+moneySAR(r.old_price)+' والسعر المقترح '+moneySAR(r.proposed_price)+'. لم يتغير أي سعر فعلي.</div>';$('marketSimulationObservedPrice').value='';$('marketSimulationSourceName').value='';$('marketSimulationSourceUrl').value='';await loadMarketPriceProposals()}catch(e){out.innerHTML='<div class="notice error">'+esc(e.message)+'</div>'}
+}
+async function addMarketPriceCatalogItem(){
+ if(me?.role!=='owner')return;
+ const payload={category:$('marketCatalogCategory').value,name:$('marketCatalogName').value.trim(),current_price:Number($('marketCatalogCurrentPrice').value),discount_amount:Number($('marketCatalogDiscount').value)};
+ const out=$('marketCatalogMessage');
+ if(!payload.name||!Number.isFinite(payload.current_price)||payload.current_price<1){out.textContent='أدخل اسم المنتج وسعره الحالي.';return}
+ try{await api('market-price-catalog',{method:'POST',body:JSON.stringify(payload)});$('marketCatalogName').value='';$('marketCatalogCurrentPrice').value='';out.textContent='تمت إضافة المنتج إلى كتالوج مراجعة الأسعار. أعد تحميل القائمة لإظهاره في نموذج الرصد.';await loadMarketPriceProposals()}catch(e){out.textContent=e.message}
 }
 async function reviewMarketPriceProposal(id,status){
  if(me?.role!=='owner')return;
