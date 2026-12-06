@@ -16,5 +16,5 @@ export async function log(env,userId,message){
  }
 }
 export const id=()=>crypto.randomUUID();
-export function canManageStaff(u,target){return u.role==='owner'||(['manager','deputy_manager'].includes(u.role)&&u.department_id===target.department_id&&(u.role==='manager'?['deputy_manager','assistant_manager','employee']:['assistant_manager','employee']).includes(target.role))}
-export function canSeeUser(u,target){return u.role==='owner'||(['manager','assistant_manager'].includes(u.role)&&u.department_id===target.department_id)||u.id===target.id}
+export function canManageStaff(u,target){return u.role==='owner'||(u.role==='deputy_ceo'&&target.role!=='owner'&&target.id!==u.id)||(['manager','deputy_manager'].includes(u.role)&&u.department_id===target.department_id&&(u.role==='manager'?['deputy_manager','assistant_manager','employee']:['assistant_manager','employee']).includes(target.role))}
+export function canSeeUser(u,target){return u.role==='owner'||(u.role==='deputy_ceo'&&target.role!=='owner')||(['manager','assistant_manager'].includes(u.role)&&u.department_id===target.department_id)||u.id===target.id}
