@@ -228,7 +228,35 @@ export async function onRequest({request,env}) {
   if(!proposalCols.results.some(c=>c.name==='simulation'))await env.DB.prepare('ALTER TABLE market_price_proposals ADD COLUMN simulation INTEGER NOT NULL DEFAULT 0').run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_catalog(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('ram','storage','cpu','gpu')),name TEXT NOT NULL,current_price REAL NOT NULL CHECK(current_price>=1),discount_amount INTEGER NOT NULL DEFAULT 4,active INTEGER NOT NULL DEFAULT 1,created_by TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_market_price_catalog_category ON market_price_catalog(category,active)').run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_comparisons(id TEXT PRIMARY KEY,product_id TEXT NOT NULL,product_type TEXT NOT NULL,product_name TEXT NOT NULL,offers_json TEXT NOT NULL,offer_count INTEGER NOT NULL,median_price REAL NOT NULL,purchase_cost REAL NOT NULL,shipping_cost REAL NOT NULL,other_fees REAL NOT NULL,target_profit REAL NOT NULL,cost_floor REAL NOT NULL,suggested_price REAL NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)").run();
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_market_price_proposals_status_created ON market_price_proposals(status,created_at)').run();
+  if(route==='market-price-comparisons'&&['GET','POST'].includes(method)){
+   if(u.role!=='owner')return fail('تقارير مقارنة أسعار السوق متاحة لرئيس التنفيذ فقط.',403);
+   if(method==='GET'){
+    const rows=await env.DB.prepare('SELECT id,product_name,offers_json,offer_count,median_price,purchase_cost,shipping_cost,other_fees,target_profit,cost_floor,suggested_price,created_at FROM market_price_comparisons ORDER BY created_at DESC LIMIT 100').all();
+    return json({comparisons:(rows.results||[]).map(x=>({...x,offers:(()=>{try{return JSON.parse(x.offers_json)}catch{return []}})()}))});
+   }
+   const b=await body(request),productId=String(b.product_id||'').trim(),productType=String(b.product_type||''),confirmed=b.same_product_confirmed===true;
+   const cost=Number(b.purchase_cost),shipping=Number(b.shipping_cost),fees=Number(b.other_fees),profit=Number(b.target_profit),offers=Array.isArray(b.offers)?b.offers:[];
+   if(!confirmed)return fail('أكد تطابق المنتج والمواصفات قبل حفظ المقارنة.');
+   if(!['ram','storage','cpu','gpu'].includes(productType)||!productId)return fail('اختر منتجاً صحيحاً من الكتالوج.');
+   if(![cost,shipping,fees,profit].every(Number.isFinite)||cost<0||shipping<0||fees<0||profit<0||[cost,shipping,fees,profit].some(x=>x>1000000))return fail('تحقق من تكلفة الشراء والشحن والرسوم والربح.');
+   if(offers.length<3||offers.length>5)return fail('أدخل ثلاثة عروض على الأقل وخمسة كحد أقصى.');
+   const clean=[];
+   for(const x of offers){
+    const name=String(x.source_name||'').trim(),price=Number(x.price),url=String(x.source_url||'').trim();
+    let parsed;try{parsed=new URL(url)}catch{return fail('أحد روابط المتاجر غير صحيح.')}
+    if(!name||name.length>100||!Number.isFinite(price)||price<=0||price>1000000||parsed.protocol!=='https:'||url.length>500)return fail('تحقق من اسم المتجر والسعر ورابط HTTPS لكل عرض.');
+    clean.push({source_name:name,price,source_url:parsed.toString()});
+   }
+   const product=await env.DB.prepare('SELECT id,name FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(productId,productType).first();
+   if(!product)return fail('المنتج غير موجود في الكتالوج.',404);
+   const sorted=clean.map(x=>x.price).sort((x,y)=>x-y),mid=Math.floor(sorted.length/2),median=sorted.length%2?sorted[mid]:(sorted[mid-1]+sorted[mid])/2;
+   const floor=Math.round((cost+shipping+fees+profit)*100)/100,suggested=Math.round(Math.max(median,floor)*100)/100,rid=id(),now=new Date().toISOString();
+   await env.DB.prepare('INSERT INTO market_price_comparisons(id,product_id,product_type,product_name,offers_json,offer_count,median_price,purchase_cost,shipping_cost,other_fees,target_profit,cost_floor,suggested_price,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid,product.id,productType,product.name,JSON.stringify(clean),clean.length,median,cost,shipping,fees,profit,floor,suggested,u.id,now).run();
+   await log(env,u.id,'حفظ مقارنة أسعار سوق ('+clean.length+' عروض): '+product.name+' — المقترح '+suggested+' ريال');
+   return json({ok:true,id:rid,product_name:product.name,offer_count:clean.length,median_price:median,cost_floor:floor,suggested_price:suggested,created_at:now,market_below_cost_floor:floor>median});
+  }
   if(route==='market-price-catalog'&&['GET','POST'].includes(method)){
    if(!['owner','secret_agent'].includes(u.role))return fail('كتالوج أسعار السوق متاح للرئيس التنفيذي والعميل السري فقط.',403);
    if(method==='GET'){
