@@ -238,13 +238,15 @@ export async function onRequest({request,env}) {
    if(await rateBlocked(env,key,3,windowMs))return fail('وصلت إلى الحد المؤقت للاقتراحات. حاول بعد ساعة.',429);
    const b=await body(request),title=typeof b.title==='string'?b.title.trim():'';
    if(!title||title.length>120)return fail('اكتب عنوانًا من 1 إلى 120 حرفًا.');
-   const details=typeof b.details==='string'?b.details.trim().slice(0,1200):'',name=typeof b.name==='string'?b.name.trim().slice(0,70):'',contact=typeof b.contact==='string'?b.contact.trim().slice(0,40):'';
+   const details=typeof b.details==='string'?b.details.trim().slice(0,1200):'',name=typeof b.name==='string'?b.name.trim().slice(0,70):'',contact=typeof b.contact==='string'?b.contact.trim().slice(0,24):'';if(!name)return fail('الاسم مطلوب لإرسال الاقتراح.');if(!/^[+0-9٠-٩۰-۹][0-9٠-٩۰-۹ ()-]{6,22}$/.test(contact))return fail('أدخل رقم جوال صحيحاً للتواصل.');
    await rateFailure(env,key,3,windowMs);
    const sid=id(),createdAt=new Date().toISOString();
    await env.DB.prepare('INSERT INTO customer_suggestions(id,title,details,customer_name,contact,created_at) VALUES(?,?,?,?,?,?)').bind(sid,title,details,name,contact,createdAt).run();
    return json({ok:true,id:sid});
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  if(route==='customer-suggestions'&&method==='GET'){if(u.role!=='owner')return fail('عرض اقتراحات العملاء لرئيس التنفيذ فقط.',403);const rows=await env.DB.prepare('SELECT id,title,details,customer_name,contact,created_at FROM customer_suggestions ORDER BY created_at DESC LIMIT 500').all();return json({suggestions:rows.results})}
+
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS secret_agent_requests(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_proposals(id TEXT PRIMARY KEY,product_id TEXT NOT NULL,product_name TEXT NOT NULL,old_price REAL NOT NULL,market_price REAL NOT NULL,proposed_price REAL NOT NULL,discount_amount INTEGER NOT NULL,source_name TEXT NOT NULL,source_url TEXT NOT NULL,observed_at TEXT NOT NULL,submitted_by TEXT NOT NULL REFERENCES users(id),status TEXT NOT NULL DEFAULT 'بانتظار موافقة الرئيس التنفيذي',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT,review_note TEXT)").run();
   const proposalCols=await env.DB.prepare('PRAGMA table_info(market_price_proposals)').all();
