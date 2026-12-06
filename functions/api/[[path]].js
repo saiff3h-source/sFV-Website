@@ -54,9 +54,9 @@ async function triggerSecurityBackup(env,reason){
 const SFV_AREA_DEFAULTS={
  employee:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}},
  assistant_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
- deputy_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
+ deputy_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
  deputy_ceo:{ads:{access:true,view:true,add:true,edit:true,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
- manager:{ads:{access:true,view:true,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
+ manager:{ads:{access:true,view:true,add:true,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
  owner:{ads:{access:true,view:true,add:true,edit:true,delete:true},mice:{access:true,view:true,add:true,edit:true,delete:true}}
 };
 async function sfvAreaPermission(env,user,area,action){
@@ -66,7 +66,16 @@ async function sfvAreaPermission(env,user,area,action){
  let saved={};try{saved=JSON.parse(row?.permissions_json||'{}')}catch{}
  const defaults=SFV_AREA_DEFAULTS[user.role]?.[area]||{access:false,view:false,add:false,edit:false,delete:false};
  const p={...defaults,...(saved?.[area]||{})};
- if(user.role==='manager'){const cap=area==='ads'?{access:true,view:true,add:true,edit:false,delete:false}:{access:true,view:true,add:true,edit:true,delete:false};for(const key of Object.keys(cap))p[key]=p[key]===true&&cap[key]===true;}
+ // Server-enforced role ceilings: individual overrides can never exceed the rank.
+ const caps={
+  employee:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}},
+  assistant_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
+  deputy_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
+  manager:{ads:{access:true,view:true,add:true,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
+  deputy_ceo:{ads:{access:true,view:true,add:true,edit:true,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}}
+ };
+ const cap=caps[user.role]?.[area];
+ if(cap)for(const key of Object.keys(cap))p[key]=p[key]===true&&cap[key]===true;
  return p.access===true&&(action==='access'||p.view===true)&&(action==='access'||action==='view'||p[action]===true);
 }
 
