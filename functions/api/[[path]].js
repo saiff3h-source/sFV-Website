@@ -922,7 +922,49 @@ export async function onRequest({request,env}) {
    await env.DB.prepare('INSERT INTO staff_area_permissions(user_id,permissions_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json,updated_at=excluded.updated_at').bind(target.id,JSON.stringify(clean),new Date().toISOString()).run();
    await log(env,u.id,'تحديث صلاحيات مناطق العمل للموظف '+target.id);return json({ok:true,permissions:clean});
   }
-  if(route==='staff'&&sub&&method==='PATCH'){const b=await body(request),target=await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(sub).first();if(!target||target.role==='owner'||!canManageStaff(u,target))return fail('لا تملك صلاحية تعديل هذا الحساب.',403);if(u.role!=='owner'&&(b.role||b.department_id))return fail('تغيير الرتب والأقسام متاح لرئيس التنفيذ فقط.',403);const termination=await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(sub).first();if(termination&&b.active===true)return fail('لا يمكن إعادة تفعيل حساب مفصول نهائياً.',409);if(typeof b.active==='boolean')await env.DB.prepare('UPDATE users SET active=? WHERE id=?').bind(b.active?1:0,sub).run();if(u.role==='owner'&&['deputy_ceo','manager','deputy_manager','assistant_manager','employee','secret_agent'].includes(b.role)&&b.role!==target.role){if(termination)return fail('لا يمكن تغيير رتبة حساب مفصول.',409);const limit=b.role==='deputy_ceo'?1:b.role==='manager'?10:b.role==='deputy_manager'?20:b.role==='assistant_manager'?30:b.role==='secret_agent'?1:100;const label=({deputy_ceo:'نواب الرئيس التنفيذي',manager:'مديري الأقسام',deputy_manager:'نواب مديري الأقسام',assistant_manager:'مساعدي مديري الأقسام',employee:'الموظفين',secret_agent:'العملاء السريين'})[b.role];const changed=await env.DB.prepare("UPDATE users SET role=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM staff_terminations x WHERE x.user_id=users.id) AND (SELECT COUNT(*) FROM users x WHERE x.role=? AND x.id NOT IN (SELECT user_id FROM staff_terminations) AND x.id<>?) < ?").bind(b.role,sub,b.role,sub,limit).run();if(!(changed.meta?.changes>0))return fail('لا يمكن الترقية: وصل عدد '+label+' إلى الحد الأقصى ('+limit+').',409);}if(u.role==='owner'&&typeof b.department_id==='string'){const d=await env.DB.prepare('SELECT id FROM departments WHERE id=?').bind(b.department_id).first();if(!d)return fail('القسم غير صحيح.');await env.DB.prepare('UPDATE users SET department_id=? WHERE id=?').bind(b.department_id,sub).run()}await log(env,u.id,'تعديل حساب موظف');return json({ok:true})}
+  if(route==='staff'&&sub&&method==='PATCH'){
+   const b=await body(request),target=await env.DB.prepare("SELECT id,name,role,department_id,active FROM users WHERE id=? AND role<>'owner'").bind(sub).first();
+   if(!target||!canManageStaff(u,target))return fail('لا تملك صلاحية تعديل هذا الحساب.',403);
+   const owner=u.role==='owner';
+   if(!owner&&(b.role!==undefined||b.department_id!==undefined))return fail('تغيير الرتب والأقسام متاح لرئيس التنفيذ فقط.',403);
+   const termination=await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(sub).first();
+   if(termination&&b.active===true)return fail('لا يمكن إعادة تفعيل حساب مفصول نهائياً.',409);
+   const allowedRoles=['deputy_ceo','manager','deputy_manager','assistant_manager','employee','secret_agent'];
+   if(owner&&b.role!==undefined&&!allowedRoles.includes(b.role))return fail('الرتبة المختارة غير صحيحة.');
+   let nextDepartment=target.department_id;
+   if(owner&&typeof b.department_id==='string'){
+    const d=await env.DB.prepare('SELECT id FROM departments WHERE id=?').bind(b.department_id).first();
+    if(!d)return fail('القسم غير صحيح.');
+    nextDepartment=b.department_id;
+   }
+   const roleChanged=owner&&typeof b.role==='string'&&b.role!==target.role;
+   const departmentChanged=owner&&typeof b.department_id==='string'&&nextDepartment!==target.department_id;
+   if(roleChanged){
+    if(termination)return fail('لا يمكن تغيير رتبة حساب مفصول.',409);
+    const limit=b.role==='deputy_ceo'?1:b.role==='manager'?10:b.role==='deputy_manager'?20:b.role==='assistant_manager'?30:b.role==='secret_agent'?1:100;
+    const label=({deputy_ceo:'نواب الرئيس التنفيذي',manager:'مديري الأقسام',deputy_manager:'نواب مديري الأقسام',assistant_manager:'مساعدي مديري الأقسام',employee:'الموظفين',secret_agent:'العملاء السريين'})[b.role];
+    const count=await env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=? AND id NOT IN (SELECT user_id FROM staff_terminations) AND id<>?').bind(b.role,sub).first();
+    if(Number(count?.n||0)>=limit)return fail('لا يمكن تغيير الرتبة: وصل عدد '+label+' إلى الحد الأقصى ('+limit+').',409);
+   }
+   if(typeof b.active==='boolean')await env.DB.prepare('UPDATE users SET active=? WHERE id=?').bind(b.active?1:0,sub).run();
+   if(roleChanged||departmentChanged){
+    await env.DB.prepare('UPDATE users SET role=?,department_id=? WHERE id=?').bind(roleChanged?b.role:target.role,nextDepartment,sub).run();
+    if(roleChanged){
+     // Never carry elevated per-area overrides into a lower or different role.
+     await env.DB.prepare('DELETE FROM staff_area_permissions WHERE user_id=?').bind(sub).run();
+     await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(sub).run();
+    }
+    const labels={deputy_ceo:'نائب الرئيس التنفيذي',manager:'المدير',deputy_manager:'نائب المدير',assistant_manager:'مساعد المدير',employee:'الموظف',secret_agent:'العميل السري'};
+    const oldDept=await env.DB.prepare('SELECT name FROM departments WHERE id=?').bind(target.department_id||'').first();
+    const newDept=await env.DB.prepare('SELECT name FROM departments WHERE id=?').bind(nextDepartment||'').first();
+    const details=[];
+    if(roleChanged)details.push('تغيير الرتبة من '+(labels[target.role]||target.role)+' إلى '+(labels[b.role]||b.role));
+    if(departmentChanged)details.push('نقل القسم من '+(oldDept?.name||'غير محدد')+' إلى '+(newDept?.name||'غير محدد'));
+    await log(env,u.id,'تحديث ملف الموظف '+target.name+': '+details.join('؛ '));
+   }
+   if(typeof b.active==='boolean'&&b.active!==!!target.active)await log(env,u.id,(b.active?'تفعيل':'إيقاف')+' حساب الموظف '+target.name);
+   return json({ok:true,role:roleChanged?b.role:target.role,department_id:nextDepartment,permissions_reset:roleChanged});
+  }
   if(route==='tasks'&&sub&&parts[2]==='assign'&&method==='POST'){
    const b=await body(request),t=await env.DB.prepare('SELECT * FROM tasks WHERE id=?').bind(sub).first();if(!t||!['owner','manager','deputy','deputy_ceo','deputy_manager'].includes(u.role)||(['manager','deputy_manager'].includes(u.role)&&t.department_id!==u.department_id))return fail('لا تملك صلاحية نقل هذه المهمة.',403);
    const target=await env.DB.prepare("SELECT * FROM users WHERE id=? AND active=1 AND role='employee' AND id NOT IN (SELECT user_id FROM staff_terminations)").bind(b.assignee_id).first();if(!target||target.department_id!==t.department_id)return fail('اختر موظفاً نشطاً من القسم نفسه.',403);
