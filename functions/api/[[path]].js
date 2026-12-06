@@ -915,7 +915,10 @@ export async function onRequest({request,env}) {
    if(!target||!b.permissions||typeof b.permissions!=='object')return fail('اختر موظفاً وحدد الصلاحيات بشكل صحيح.');
    const clean={};for(const area of ['ads','mice']){const p=b.permissions[area]||{};clean[area]={};for(const key of ['access','view','add','edit','delete']){if(typeof p[key]!=='boolean')return fail('إعداد صلاحيات غير صحيح.');clean[area][key]=p[key]}if(!clean[area].access&&(clean[area].view||clean[area].add||clean[area].edit||clean[area].delete))return fail('يجب السماح بالدخول قبل تفعيل أي صلاحية في المنطقة.');if(!clean[area].view&&(clean[area].add||clean[area].edit||clean[area].delete))return fail('يجب تفعيل العرض قبل الإضافة أو التعديل أو الحذف.')}
    if(target.role==='secret_agent')return fail('صلاحيات العميل السري محكومة بنظام الموافقات الخاص به.',403);
-   if(target.role==='manager'&&(clean.ads.edit||clean.ads.delete||clean.mice.delete))return fail('صلاحيات المدير لا تتجاوز صلاحيات نائب الرئيس التنفيذي: لا تعديل لأسعار الإعلانات ولا حذف للمنتجات.',403);
+   if(target.role==='employee'&&(Object.values(clean).some(p=>Object.values(p).some(Boolean))))return fail('الموظف لا يملك صلاحيات إدارة الأقسام.',403);
+   if(['assistant_manager','deputy_manager'].includes(target.role)&&(clean.ads.access||clean.ads.view||clean.ads.add||clean.ads.edit||clean.ads.delete||clean.mice.edit||clean.mice.delete))return fail('صلاحيات هذه الرتبة لا تسمح بتعديل المنتجات أو حذفها أو إدارة أسعار الإعلانات.',403);
+   if(target.role==='manager'&&(clean.ads.edit||clean.ads.delete||clean.mice.edit||clean.mice.delete))return fail('المدير أدنى من نائب الرئيس التنفيذي: لا يملك تعديل المنتجات أو أسعار الإعلانات أو حذف المنتجات.',403);
+   if(target.role==='deputy_ceo'&&(clean.ads.delete||clean.mice.delete))return fail('نائب الرئيس التنفيذي لا يملك صلاحية الحذف؛ الحذف لرئيس التنفيذ فقط.',403);
    await env.DB.prepare('INSERT INTO staff_area_permissions(user_id,permissions_json,updated_at) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET permissions_json=excluded.permissions_json,updated_at=excluded.updated_at').bind(target.id,JSON.stringify(clean),new Date().toISOString()).run();
    await log(env,u.id,'تحديث صلاحيات مناطق العمل للموظف '+target.id);return json({ok:true,permissions:clean});
   }
