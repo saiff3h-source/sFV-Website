@@ -308,6 +308,7 @@ async function loadMarketPriceProposals(){
  $('marketPriceAgentForm')?.classList.toggle('hidden',me.role!=='secret_agent');
  $('marketPriceSimulationForm')?.classList.toggle('hidden',me.role!=='owner');
  $('marketCatalogForm')?.classList.toggle('hidden',me.role!=='owner');
+ $('marketComparisonForm')?.classList.toggle('hidden',me.role!=='owner');$('marketComparisonHistory')?.classList.toggle('hidden',me.role!=='owner');
  list.textContent='جارٍ تحميل اقتراحات أسعار السوق…';
  try{
   const [r,m,c]=await Promise.all([api('market-price-proposals'),api('mice'),api('market-price-catalog')]);
@@ -315,6 +316,7 @@ async function loadMarketPriceProposals(){
   const fillSelect=(id)=>{const select=$(id);if(!select)return;const old=select.value;select.innerHTML=options.map(x=>'<option value="'+esc(x.type+':'+x.id)+'">'+esc(({mice:'ماوس',ram:'RAM',storage:'SSD/HDD',cpu:'CPU',gpu:'GPU'})[x.type]+' · '+x.name+' — '+moneySAR(x.price))+'</option>').join('');if(old&&[...select.options].some(o=>o.value===old))select.value=old;};
   if(me.role==='secret_agent')fillSelect('marketProductSelect');
   if(me.role==='owner')fillSelect('marketSimulationProductSelect');
+  if(me.role==='owner'){const sel=$('mcProduct');if(sel){const old=sel.value;sel.innerHTML=(c.items||[]).map(x=>'<option value="'+esc(x.product_type+':'+x.id)+'">'+esc(x.name+' — '+moneySAR(x.current_price))+'</option>').join('');if(old&&[...sel.options].some(o=>o.value===old))sel.value=old;}await loadMarketComparisons()}
   for(const id of ['marketObservedAt','marketSimulationObservedAt'])if($(id)&&!$(id).value)$(id).value=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
   const proposals=r.proposals||[];
   list.innerHTML=proposals.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.product_name)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>الفئة: '+esc(({mice:'ماوسات',ram:'RAM',storage:'SSD/HDD',cpu:'معالجات',gpu:'كروت شاشة'})[x.product_type]||'ماوسات')+' · السعر الحالي: <b>'+moneySAR(x.old_price)+'</b> · سعر السوق المرصود: <b>'+moneySAR(x.market_price)+'</b> · أساس المقارنة: <b>'+moneySAR(Math.min(Number(x.old_price),Number(x.market_price)))+'</b> · الخصم المحدد: <b>'+moneySAR(x.discount_amount)+'</b> · السعر المقترح: <b>'+moneySAR(x.proposed_price)+'</b></p><p>المصدر: '+esc(x.source_name)+' · <a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">فتح المصدر</a></p><small>تاريخ الرصد: '+esc(x.observed_at)+' · أُرسل: '+esc(formatDate(x.created_at))+(x.submitted_by_name?' · بواسطة '+esc(x.submitted_by_name):'')+'</small>'+(x.simulation?'<p class="muted">محاكاة تجريبية محفوظة للمراجعة التقنية فقط؛ لا يمكن اعتمادها ولا تغيّر سعر أي منتج.</p>':(me.role==='owner'&&x.status==='بانتظار موافقة الرئيس التنفيذي'?'<div class="row"><button data-id="'+esc(x.id)+'" data-status="موافق عليه" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">موافقة وتحديث السعر</button><button class="secondary" data-id="'+esc(x.id)+'" data-status="مرفوض" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">رفض الاقتراح</button></div>':''))+(x.review_note?'<p class="muted">ملاحظة المراجعة: '+esc(x.review_note)+'</p>':'')+'</article>').join('')||'<p class="muted">لا توجد اقتراحات أسعار حتى الآن.</p>';
@@ -340,6 +342,19 @@ async function addMarketPriceCatalogItem(){
  const out=$('marketCatalogMessage');
  if(!payload.name||!Number.isFinite(payload.current_price)||payload.current_price<1){out.textContent='أدخل اسم المنتج وسعره الحالي.';return}
  try{await api('market-price-catalog',{method:'POST',body:JSON.stringify(payload)});$('marketCatalogName').value='';$('marketCatalogCurrentPrice').value='';out.textContent='تمت إضافة المنتج إلى كتالوج مراجعة الأسعار. أعد تحميل القائمة لإظهاره في نموذج الرصد.';await loadMarketPriceProposals()}catch(e){out.textContent=e.message}
+}
+async function loadMarketComparisons(){
+ if(me?.role!=='owner')return;
+ const out=$('mcHistoryList');if(!out)return;
+ try{const r=await api('market-price-comparisons');out.innerHTML=(r.comparisons||[]).map(x=>'<article class="task"><b>'+esc(x.product_name)+'</b><p>عدد العروض: '+x.offer_count+' · الوسيط: '+moneySAR(x.median_price)+' · حد التكلفة والربح: '+moneySAR(x.cost_floor)+' · السعر المقترح: <b>'+moneySAR(x.suggested_price)+'</b></p><p class="muted">التاريخ: '+esc(formatDate(x.created_at))+'</p><ul>'+(x.offers||[]).map(o=>'<li>'+esc(o.source_name)+' — '+moneySAR(o.price)+' — <a href="'+esc(o.source_url)+'" target="_blank" rel="noopener noreferrer">المصدر</a></li>').join('')+'</ul></article>').join('')||'<p class="muted">لا توجد تقارير محفوظة.</p>'}catch(e){out.textContent=e.message}
+}
+async function submitMarketComparison(){
+ if(me?.role!=='owner')return;
+ const out=$('mcMessage'),selected=($('mcProduct').value||'').split(':');
+ const offers=[];for(let n=1;n<=5;n++){const name=$('mcName'+n).value.trim(),price=Number($('mcPrice'+n).value),url=$('mcUrl'+n).value.trim();if(name||$('mcPrice'+n).value||url){offers.push({source_name:name,price,source_url:url})}}
+ const payload={product_type:selected[0],product_id:selected.slice(1).join(':'),purchase_cost:Number($('mcCost').value),shipping_cost:Number($('mcShipping').value||0),other_fees:Number($('mcFees').value||0),target_profit:Number($('mcProfit').value),offers,same_product_confirmed:$('mcSameProduct').checked};
+ if(!payload.product_id||!$('mcCost').value||!$('mcProfit').value||offers.length<3){out.textContent='اختر المنتج وأدخل تكلفة الشراء والربح وثلاثة عروض على الأقل.';return}
+ try{const r=await api('market-price-comparisons',{method:'POST',body:JSON.stringify(payload)});out.innerHTML='<div class="notice">حُفظ التقرير دون تغيير سعر المتجر. وسيط السوق: '+moneySAR(r.median_price)+' · حد التكلفة مع الربح: '+moneySAR(r.cost_floor)+' · السعر المقترح للمراجعة: <b>'+moneySAR(r.suggested_price)+'</b>.'+(r.market_below_cost_floor?' تنبيه: متوسط السوق أقل من الحد الذي يغطي التكلفة والربح المستهدف.':'')+'</div>';for(let n=1;n<=5;n++){ $('mcName'+n).value='';$('mcPrice'+n).value='';$('mcUrl'+n).value=''}$('mcSameProduct').checked=false;await loadMarketComparisons()}catch(e){out.innerHTML='<div class="notice error">'+esc(e.message)+'</div>'}
 }
 async function reviewMarketPriceProposal(id,status){
  if(me?.role!=='owner')return;
