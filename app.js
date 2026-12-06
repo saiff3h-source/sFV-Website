@@ -272,7 +272,16 @@ async function refresh(){try{
  }catch(e){alert(e.message)}}
 async function createStaff(){try{await api('staff',{method:'POST',body:JSON.stringify({name:$('newName').value,email:$('newEmail').value,password:$('newPass').value,role:$('newRole').value,department_id:$('newDept').value})});$('newName').value='';$('newEmail').value='';$('newPass').value='';alert('تم إنشاء الحساب');await refresh()}catch(e){alert(e.message)}}
 async function toggleStaff(id,active){try{await api('staff/'+id,{method:'PATCH',body:JSON.stringify({active})});await refresh()}catch(e){alert(e.message)}}
-async function updateStaff(id){try{await api('staff/'+id,{method:'PATCH',body:JSON.stringify({role:$('role-'+id).value,department_id:$('dept-'+id).value})});alert('تم تحديث الرتبة والقسم');await refresh()}catch(e){alert(e.message)}}
+async function updateStaff(id){
+ const person=data.staff.find(x=>x.id===id);if(!person||me?.role!=='owner')return;
+ const role=$('role-'+id).value,department_id=$('dept-'+id).value;
+ const department=data.departments.find(d=>d.id===department_id);
+ const oldRole=roleName(person.role),newRole=roleName(role),oldDept=person.department_name||'غير محدد',newDept=department?.name||'غير محدد';
+ if(role===person.role&&department_id===(person.department_id||''))return alert('لم يتم اختيار أي تغيير.');
+ const changes=[];if(role!==person.role)changes.push('الرتبة: '+oldRole+' ← '+newRole);if(department_id!==(person.department_id||''))changes.push('القسم: '+oldDept+' ← '+newDept);
+ if(!confirm('تأكيد تحديث ملف الموظف '+person.name+'؟\\n\\n'+changes.join('\\n')+'\\n\\nسيتم تطبيق صلاحيات الرتبة الجديدة وتسجيل التغيير في سجل الرقابة.'))return;
+ try{await api('staff/'+id,{method:'PATCH',body:JSON.stringify({role,department_id})});alert('تم تحديث ملف الموظف بنجاح.');await refresh()}catch(e){alert(e.message)}
+}
 let staffAreaPermissionData=null;
 async function editAreaPermissions(id){
  try{
