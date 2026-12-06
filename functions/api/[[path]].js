@@ -55,8 +55,8 @@ const SFV_AREA_DEFAULTS={
  employee:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:false,view:false,add:false,edit:false,delete:false}},
  assistant_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:false,delete:false}},
  deputy_manager:{ads:{access:false,view:false,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
- deputy_ceo:{ads:{access:true,view:true,add:false,edit:true,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
- manager:{ads:{access:true,view:true,add:true,edit:true,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:true}},
+ deputy_ceo:{ads:{access:true,view:true,add:true,edit:true,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
+ manager:{ads:{access:true,view:true,add:false,edit:false,delete:false},mice:{access:true,view:true,add:true,edit:true,delete:false}},
  owner:{ads:{access:true,view:true,add:true,edit:true,delete:true},mice:{access:true,view:true,add:true,edit:true,delete:true}}
 };
 async function sfvAreaPermission(env,user,area,action){
@@ -667,9 +667,9 @@ export async function onRequest({request,env}) {
   if(route==='attendance'&&method==='GET'){
    const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
    let rows,targets=[];
-   if(u.role==='owner'){
+   if(['owner','deputy_ceo'].includes(u.role)){
     rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(day).all();
-    targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND role IN ('employee','manager','assistant_manager') AND id<>? ORDER BY role,name").bind(u.id).all()).results;
+    targets=(u.role==='owner'?(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND role IN ('employee','manager','assistant_manager') AND id<>? ORDER BY role,name").bind(u.id).all()).results:[]);
    }else if(u.role==='manager'){
     rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
     targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND department_id=? AND role IN ('assistant_manager','employee') AND id<>? ORDER BY role,name").bind(u.department_id,u.id).all()).results;
@@ -716,7 +716,7 @@ export async function onRequest({request,env}) {
    return json({ok:true,created_at:now})
   }
   if(route==='leaves'&&method==='GET'){
-   const rows=u.role==='owner'?await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 300').all():u.role==='manager'?await env.DB.prepare("SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE u.department_id=? ORDER BY l.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 100').bind(u.id).all();
+   const rows=['owner','deputy_ceo'].includes(u.role)?await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id ORDER BY l.created_at DESC LIMIT 300').all():u.role==='manager'?await env.DB.prepare("SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE u.department_id=? ORDER BY l.created_at DESC LIMIT 300").bind(u.department_id).all():await env.DB.prepare('SELECT l.*,u.name user_name,u.role user_role FROM leave_requests l JOIN users u ON u.id=l.user_id WHERE l.user_id=? ORDER BY l.created_at DESC LIMIT 100').bind(u.id).all();
    return json({requests:rows.results})
   }
   if(route==='leaves'&&method==='POST'){
@@ -724,8 +724,8 @@ export async function onRequest({request,env}) {
    const lid=id(),now=new Date().toISOString();await env.DB.prepare("INSERT INTO leave_requests(id,user_id,start_date,end_date,reason,status,created_at) VALUES(?,?,?,?,?,'قيد المراجعة',?)").bind(lid,u.id,b.start_date,b.end_date,String(b.reason).slice(0,500),now).run();await log(env,u.id,'تقديم طلب إجازة من '+b.start_date+' إلى '+b.end_date);return json({ok:true,id:lid})
   }
   if(route==='leaves'&&sub&&method==='PATCH'){
-   const b=await body(request);if(!['مقبولة','مرفوضة'].includes(b.status)||!['owner','manager'].includes(u.role))return fail('لا تملك صلاحية مراجعة الطلب.',403);
-   const req=await env.DB.prepare('SELECT l.*,x.department_id FROM leave_requests l JOIN users x ON x.id=l.user_id WHERE l.id=?').bind(sub).first();if(!req||req.user_id===u.id||(u.role==='manager'&&req.department_id!==u.department_id))return fail('طلب الإجازة غير موجود أو خارج قسمك.',403);
+   const b=await body(request);if(!['مقبولة','مرفوضة'].includes(b.status)||!['owner','deputy_ceo','manager'].includes(u.role))return fail('لا تملك صلاحية مراجعة الطلب.',403);
+   const req=await env.DB.prepare('SELECT l.*,x.department_id,x.role target_role FROM leave_requests l JOIN users x ON x.id=l.user_id WHERE l.id=?').bind(sub).first();if(!req||req.user_id===u.id||(u.role==='manager'&&req.department_id!==u.department_id)||(u.role==='deputy_ceo'&&req.target_role==='owner'))return fail('طلب الإجازة غير موجود أو خارج نطاق صلاحيتك.',403);
    if(req.status!=='قيد المراجعة')return fail('تمت مراجعة هذا الطلب مسبقاً.',409);
    await env.DB.prepare('UPDATE leave_requests SET status=?,reviewed_by=?,reviewed_at=? WHERE id=?').bind(b.status,u.id,new Date().toISOString(),sub).run();await log(env,u.id,'مراجعة طلب إجازة: '+b.status);return json({ok:true})
   }
@@ -766,9 +766,9 @@ export async function onRequest({request,env}) {
    const rows=await env.DB.prepare('SELECT a.*,u.name user_name,u.role user_role FROM activity a LEFT JOIN users u ON u.id=a.user_id ORDER BY a.id DESC LIMIT 500').all();return json({records:rows.results})
   }
   if(route==='reports'&&method==='GET'){
-   if(!['owner','manager'].includes(u.role))return fail('التقارير متاحة لرئيس التنفيذ والمدير فقط.',403);
-   const tasks=u.role==='owner'?await env.DB.prepare("SELECT u.id,u.name,u.role,COUNT(t.id) total,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed,SUM(CASE WHEN t.status NOT IN ('مكتملة','ملغاة') THEN 1 ELSE 0 END) open FROM users u LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role IN ('manager','assistant_manager','employee') GROUP BY u.id ORDER BY u.role,u.name").all():await env.DB.prepare("SELECT u.id,u.name,u.role,COUNT(t.id) total,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed,SUM(CASE WHEN t.status NOT IN ('مكتملة','ملغاة') THEN 1 ELSE 0 END) open FROM users u LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.department_id=? AND u.role IN ('assistant_manager','employee') GROUP BY u.id ORDER BY u.role,u.name").bind(u.department_id).all();
-   const reviews=u.role==='owner'?await env.DB.prepare('SELECT u.name,AVG(r.score) average,COUNT(r.id) count FROM users u LEFT JOIN staff_reviews r ON r.user_id=u.id WHERE u.role IN (\'manager\',\'assistant_manager\',\'employee\') GROUP BY u.id ORDER BY u.name').all():await env.DB.prepare('SELECT u.name,AVG(r.score) average,COUNT(r.id) count FROM users u LEFT JOIN staff_reviews r ON r.user_id=u.id WHERE u.department_id=? AND u.role IN (\'assistant_manager\',\'employee\') GROUP BY u.id ORDER BY u.name').bind(u.department_id).all();return json({tasks:tasks.results,reviews:reviews.results})
+   if(!['owner','deputy_ceo','manager'].includes(u.role))return fail('التقارير متاحة لرئيس التنفيذ ونائب الرئيس التنفيذي ومدير القسم فقط.',403);
+   const tasks=['owner','deputy_ceo'].includes(u.role)?await env.DB.prepare("SELECT u.id,u.name,u.role,COUNT(t.id) total,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed,SUM(CASE WHEN t.status NOT IN ('مكتملة','ملغاة') THEN 1 ELSE 0 END) open FROM users u LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.role IN ('manager','assistant_manager','employee') GROUP BY u.id ORDER BY u.role,u.name").all():await env.DB.prepare("SELECT u.id,u.name,u.role,COUNT(t.id) total,SUM(CASE WHEN t.status='مكتملة' THEN 1 ELSE 0 END) completed,SUM(CASE WHEN t.status NOT IN ('مكتملة','ملغاة') THEN 1 ELSE 0 END) open FROM users u LEFT JOIN tasks t ON t.assignee_id=u.id WHERE u.department_id=? AND u.role IN ('assistant_manager','employee') GROUP BY u.id ORDER BY u.role,u.name").bind(u.department_id).all();
+   const reviews=['owner','deputy_ceo'].includes(u.role)?await env.DB.prepare('SELECT u.name,AVG(r.score) average,COUNT(r.id) count FROM users u LEFT JOIN staff_reviews r ON r.user_id=u.id WHERE u.role IN (\'manager\',\'assistant_manager\',\'employee\') GROUP BY u.id ORDER BY u.name').all():await env.DB.prepare('SELECT u.name,AVG(r.score) average,COUNT(r.id) count FROM users u LEFT JOIN staff_reviews r ON r.user_id=u.id WHERE u.department_id=? AND u.role IN (\'assistant_manager\',\'employee\') GROUP BY u.id ORDER BY u.name').bind(u.department_id).all();return json({tasks:tasks.results,reviews:reviews.results})
   }
   if(route==='payroll'&&sub==='my'&&method==='GET'){
    const month=new Date().toISOString().slice(0,7),salary=await env.DB.prepare('SELECT monthly_salary FROM payroll_salaries WHERE user_id=?').bind(u.id).first();
