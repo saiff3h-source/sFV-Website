@@ -264,12 +264,12 @@ export async function onRequest({request,env}) {
     ?await env.DB.prepare('SELECT id,name,price current_price,discount_amount FROM store_mice WHERE id=? AND active=1').bind(productId).first()
     :await env.DB.prepare('SELECT id,name,current_price,discount_amount FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(productId,productType).first();
    if(!product)return fail('المنتج غير موجود أو غير نشط.',404);
-   const discount=[3,4,5].includes(Number(product.discount_amount))?Number(product.discount_amount):4,proposed=Math.round((marketPrice-discount)*100)/100;
+   const discount=[3,4,5].includes(Number(product.discount_amount))?Number(product.discount_amount):4,comparisonBase=Math.min(Number(product.current_price),marketPrice),proposed=Math.round((comparisonBase-discount)*100)/100;
    if(proposed<1)return fail('سعر السوق منخفض جداً لحساب سعر البيع المقترح بهذا الخصم.');
    const rid=id(),now=new Date().toISOString(),status=simulation?'محاكاة — لا تؤثر على الأسعار':'بانتظار موافقة الرئيس التنفيذي';
    await env.DB.prepare('INSERT INTO market_price_proposals(id,product_id,product_name,old_price,market_price,proposed_price,discount_amount,source_name,source_url,observed_at,submitted_by,status,created_at,product_type,simulation) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(rid,product.id,product.name,Number(product.current_price),marketPrice,proposed,discount,sourceName,parsedUrl.toString(),observedAt,u.id,status,now,productType,simulation?1:0).run();
    await log(env,u.id,(simulation?'محاكاة إرسال':'إرسال')+' مرجع سعر سوق: '+product.name);
-   return json({ok:true,id:rid,status,simulation,old_price:Number(product.current_price),market_price:marketPrice,proposed_price:proposed,discount_amount:discount});
+   return json({ok:true,id:rid,status,simulation,old_price:Number(product.current_price),market_price:marketPrice,comparison_base:comparisonBase,proposed_price:proposed,discount_amount:discount});
   }
   if(route==='market-price-proposals'&&sub&&method==='PATCH'){
    if(u.role!=='owner')return fail('اعتماد أسعار السوق متاح لرئيس التنفيذ فقط.',403);
