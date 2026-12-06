@@ -5,7 +5,7 @@ const rateFailure=async(env,key,max,windowMs)=>{const now=Date.now();await env.D
 const rateClear=async(env,key)=>env.DB.prepare('DELETE FROM security_rate_limits WHERE rate_key=?').bind(key).run();
 const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).origin;
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
-const normalizeWhatsApp=x=>{if(typeof x!=='string')return '';let v=x.trim().replace(/[\\s().-]/g,'');if(v.startsWith('00'))v='+'+v.slice(2);const digits=v.replace(/\\D/g,'');return digits.length>=7&&digits.length<=15?(v.startsWith('+')?'+':'')+digits:''};
+const normalizeWhatsApp=x=>{if(typeof x!=='string')return '';let v=x.trim().replace(/[\s().-]/g,'');if(v.startsWith('00'))v='+'+v.slice(2);const digits=v.replace(/\D/g,'');return digits.length>=7&&digits.length<=15?(v.startsWith('+')?'+':'')+digits:''};
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
 const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
 const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));const hour=Number(v.hour);return !['Fri','Sat'].includes(v.weekday)&&hour>=13&&hour<22};
