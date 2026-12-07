@@ -1,0 +1,1 @@
+export const json=(obj,status=200)=>new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer'}});export const fail=(message,status=400)=>json({error:message},status);export const id=()=>crypto.randomUUID();
