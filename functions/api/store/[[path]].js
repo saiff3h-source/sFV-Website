@@ -28,7 +28,7 @@ export async function onRequest({request,env,params}){
    if(admin&&!await owner(request,env))return fail('هذه البيانات لرئيس التنفيذ فقط.',403);
    const category=new URL(request.url).searchParams.get('category')||'';
    const rows=await env.DB.prepare('SELECT p.*,c.name category_name,c.slug category_slug FROM store_products p JOIN store_categories c ON c.id=p.category_id WHERE '+(admin?'1=1':'p.active=1 AND c.active=1')+(category?' AND (p.category_id=? OR c.slug=?)':'')+' ORDER BY c.sort_order,p.name LIMIT 500').bind(...(category?[category,category]:[])).all();
-   return json({products:(rows.results||[]).map(p=>({...p,attributes:(()=>{try{return JSON.parse(p.attributes_json)}catch{return {}}})()}))});
+   return json({products:(rows.results||[]).map(p=>{const {stock_quantity,...visible}=p;return {...visible,availability:Number(stock_quantity)>0?'متوفر':'غير متوفر',in_stock:Number(stock_quantity)>0,attributes:(()=>{try{return JSON.parse(p.attributes_json)}catch{return {}}})()}})});
   }
   if(method==='GET'&&route==='inventory'){
    if(!await owner(request,env))return fail('المخزون متاح لرئيس التنفيذ فقط.',403);
