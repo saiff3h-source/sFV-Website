@@ -365,7 +365,7 @@ export async function onRequest({request,env}) {
    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_market_watch_history_source_time ON market_price_watch_history(source_id,observed_at)").run();
    if(method==='POST'){
     const b=await body(request),type=String(b.product_type||''),productId=String(b.product_id||'').trim(),store=String(b.store_label||'').trim(),safe=marketWatchSafeUrl(b.source_url);
-    if(!['mice','ram','storage','cpu','gpu'].includes(type)||!productId||!store||store.length>80||!safe)return fail('اختر منتجاً، واكتب اسم المتجر، واستخدم رابط HTTPS من المتاجر المسموح بها فقط.');
+    if(!['mice','ram','storage','cpu','gpu'].includes(type)||!productId||!store||store.length>80||!safe||safe.toString().length>1000)return fail('اختر منتجاً، واكتب اسم المتجر، واستخدم رابط HTTPS صالحاً من المتاجر المسموح بها وبطول لا يتجاوز 1000 حرف.');
     const product=type==='mice'?await env.DB.prepare('SELECT id,name FROM store_mice WHERE id=? AND active=1').bind(productId).first():await env.DB.prepare('SELECT id,name FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(productId,type).first();
     if(!product)return fail('المنتج غير موجود أو غير نشط.',404);
     const now=new Date().toISOString(),rid=id();
