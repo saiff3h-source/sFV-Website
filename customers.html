@@ -196,4 +196,58 @@ setupCustomerExperience();
 document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();void syncPackagePrices();renderMice();loadMice();updateCount();
 </script>
 
+
+<style>
+.sfv-market-panel{margin:18px 0;padding:16px;border:1px solid rgba(92,220,190,.28);border-radius:16px;background:rgba(10,40,48,.72);color:var(--text)}
+.sfv-market-panel h3{margin:0 0 8px}.sfv-market-panel p{margin:6px 0;color:var(--muted)}
+.sfv-market-sources{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.sfv-market-sources a{color:var(--mint);text-decoration:underline}
+.sfv-market-note{display:block;margin:8px 0;padding:9px 11px;border-radius:10px;background:rgba(71,190,161,.09);border:1px solid rgba(71,190,161,.2);font-size:.9rem;line-height:1.6}
+.sfv-market-note b{color:var(--mint)}.sfv-market-note small{display:block;color:var(--muted)}
+</style>
+<script>
+(function(){
+ const stamp='7 ديسمبر 2026 · 3:35 م بتوقيت السعودية';
+ const sources={
+  cpu:'https://saudipcprice.com/ar/cpu',
+  gpu:'https://saudipcprice.com/ar/gpu',
+  ram:'https://saudipcprice.com/ar/ram',
+  ssd:'https://saudipcprice.com/ar/ssd'
+ };
+ const prices={
+  'AMD Ryzen 5 5600':{price:619,source:'cpu',label:'أقل سعر مرصود للموديل'},
+  'AMD Ryzen 5 7600':{price:647,source:'cpu',label:'أقل سعر مرصود للموديل'},
+  'Intel Core i5-14400F':{price:750,source:'cpu',label:'أقل سعر مرصود للموديل'},
+  'GeForce RTX 4060 8GB':{price:4999,source:'gpu',label:'أقل سعر مرصود للموديل'},
+  'GeForce RTX 5060 8GB':{price:2377,source:'gpu',label:'أقل سعر مرصود للموديل'},
+  'Radeon RX 7600 8GB':{price:1906,source:'gpu',label:'أقل سعر مرصود للموديل'},
+  'Lexar DDR4 8GB 3200MHz UDIMM':{price:361,source:'ram',label:'أقل سعر مرصود لنفس الموديل'},
+  'Kingston NV3 1TB PCIe 4.0':{price:574,source:'ssd',label:'أقل سعر مرصود للموديل'},
+  'Kingston NV3 2TB PCIe 4.0':{price:1199,source:'ssd',label:'أقل سعر مرصود للموديل'}
+ };
+ function addMarketNotes(){
+  const catalog=document.querySelector('#secondSection');
+  if(!catalog||catalog.querySelector('.sfv-market-panel'))return;
+  const panel=document.createElement('aside');
+  panel.className='sfv-market-panel';
+  panel.innerHTML='<h3>مؤشر أسعار السوق السعودي</h3><p>أسعار مرجعية مرصودة من مقارنات متاجر سعودية، شاملة ضريبة القيمة المضافة بحسب المصدر. ليست عرض بيع نهائيًا من SF V، وقد تتغير الأسعار والتوفر حسب البائع والنسخة والشحن.</p><p><b>آخر لقطة أسعار:</b> '+stamp+'</p><div class="sfv-market-sources"><a href="'+sources.cpu+'" target="_blank" rel="noopener">أسعار المعالجات</a><a href="'+sources.gpu+'" target="_blank" rel="noopener">أسعار كروت الشاشة</a><a href="'+sources.ram+'" target="_blank" rel="noopener">أسعار الرامات</a><a href="'+sources.ssd+'" target="_blank" rel="noopener">أسعار SSD</a></div>';
+  const firstHead=catalog.querySelector('.section-head');
+  if(firstHead)firstHead.insertAdjacentElement('afterend',panel);else catalog.prepend(panel);
+  Object.entries(prices).forEach(([name,item])=>{
+   const cards=[...catalog.querySelectorAll('.card')];
+   const card=cards.find(el=>el.querySelector('h3')?.textContent?.trim()===name);
+   if(!card||card.querySelector('.sfv-market-note'))return;
+   const note=document.createElement('div');note.className='sfv-market-note';
+   note.innerHTML='<b>مؤشر السوق: '+new Intl.NumberFormat('ar-SA').format(item.price)+' ر.س</b><small>'+item.label+' · '+stamp+' · <a href="'+sources[item.source]+'" target="_blank" rel="noopener">تحقق من المصدر</a></small>';
+   const actions=card.querySelector('.product-actions');
+   (actions||card.querySelector('p')||card.lastElementChild).insertAdjacentElement('beforebegin',note);
+  });
+  const disclaimer=document.createElement('p');disclaimer.className='sfv-market-note';
+  disclaimer.textContent='قبل اعتماد أي طلب: تؤكد إدارة SF V السعر النهائي، وتوفر القطعة، ومواصفاتها وتوافقها، وتكلفة الشحن والضمان وشروط الاسترجاع عبر التواصل مع العميل. إرسال الطلب لا يعني تأكيد المخزون أو الدفع.';
+  const lastGrid=catalog.querySelector('#gpuCards');
+  if(lastGrid)lastGrid.insertAdjacentElement('afterend',disclaimer);else catalog.append(disclaimer);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addMarketNotes,{once:true});else addMarketNotes();
+})();
+</script>
 </body></html>
