@@ -209,7 +209,6 @@ document.getElementById("year").textContent=new Date().getFullYear();applyReferr
   'AMD Ryzen 5 5600':{price:619,source:'cpu',label:'أقل سعر مرصود للموديل'},
   'AMD Ryzen 5 7600':{price:647,source:'cpu',label:'أقل سعر مرصود للموديل'},
   'Intel Core i5-14400F':{price:750,source:'cpu',label:'أقل سعر مرصود للموديل'},
-  'GeForce RTX 4060 8GB':{price:4999,source:'gpu',label:'أقل سعر مرصود للموديل'},
   'GeForce RTX 5060 8GB':{price:2377,source:'gpu',label:'أقل سعر مرصود للموديل'},
   'Radeon RX 7600 8GB':{price:1906,source:'gpu',label:'أقل سعر مرصود للموديل'},
   'Lexar DDR4 8GB 3200MHz UDIMM':{price:361,source:'ram',label:'أقل سعر مرصود لنفس الموديل'},
@@ -224,12 +223,15 @@ document.getElementById("year").textContent=new Date().getFullYear();applyReferr
   panel.innerHTML='<h3>مؤشر أسعار السوق السعودي</h3><p>أسعار مرجعية مرصودة من مقارنات متاجر سعودية، شاملة ضريبة القيمة المضافة بحسب المصدر. ليست عرض بيع نهائيًا من SF V، وقد تتغير الأسعار والتوفر حسب البائع والنسخة والشحن.</p><p><b>آخر لقطة أسعار:</b> '+stamp+'</p><div class="sfv-market-sources"><a href="'+sources.cpu+'" target="_blank" rel="noopener">أسعار المعالجات</a><a href="'+sources.gpu+'" target="_blank" rel="noopener">أسعار كروت الشاشة</a><a href="'+sources.ram+'" target="_blank" rel="noopener">أسعار الرامات</a><a href="'+sources.ssd+'" target="_blank" rel="noopener">أسعار SSD</a></div>';
   const firstHead=catalog.querySelector('.section-head');
   if(firstHead)firstHead.insertAdjacentElement('afterend',panel);else catalog.prepend(panel);
-  Object.entries(prices).forEach(([name,item])=>{
-   const cards=[...catalog.querySelectorAll('.card')];
-   const card=cards.find(el=>el.querySelector('h3')?.textContent?.trim()===name);
-   if(!card||card.querySelector('.sfv-market-note'))return;
+  const cards=[...catalog.querySelectorAll('.card')];
+  cards.forEach(card=>{
+   if(card.querySelector('.sfv-market-note'))return;
+   const name=card.querySelector('h3')?.textContent?.trim();
+   const item=prices[name];
    const note=document.createElement('div');note.className='sfv-market-note';
-   note.innerHTML='<b>مؤشر السوق: '+new Intl.NumberFormat('ar-SA').format(item.price)+' ر.س</b><small>'+item.label+' · '+stamp+' · <a href="'+sources[item.source]+'" target="_blank" rel="noopener">تحقق من المصدر</a></small>';
+   note.innerHTML=item
+    ? '<b>مؤشر السوق: '+new Intl.NumberFormat('ar-SA').format(item.price)+' ر.س</b><small>'+item.label+' · '+stamp+' · <a href="'+sources[item.source]+'" target="_blank" rel="noopener">تحقق من المصدر</a></small>'
+    : '<b>السعر المرجعي غير متاح لهذا الموديل</b><small>لا نعرض سعرًا تخمينيًا؛ اطلب عرض سعر للتأكد من السعر والتوفر.</small>';
    const actions=card.querySelector('.product-actions');
    (actions||card.querySelector('p')||card.lastElementChild).insertAdjacentElement('beforebegin',note);
   });
