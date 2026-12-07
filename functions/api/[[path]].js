@@ -265,7 +265,7 @@ export async function onRequest({request,env}) {
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
 
   if(route==='customer-feature-requests'&&method==='GET'){if(!['owner','deputy_ceo'].includes(u.role))return fail('إدارة طلبات ميزات العملاء لرئيس التنفيذ ونائب الرئيس التنفيذي فقط.',403);await env.DB.prepare("CREATE TABLE IF NOT EXISTS customer_feature_requests(id TEXT PRIMARY KEY,request_type TEXT NOT NULL CHECK(request_type IN ('price_watch','pc_build','product_question')),product TEXT NOT NULL,details TEXT NOT NULL,customer_name TEXT NOT NULL,contact TEXT NOT NULL,target_price REAL,status TEXT NOT NULL DEFAULT 'جديد',created_at TEXT NOT NULL,updated_at TEXT)").run();const rows=await env.DB.prepare("SELECT id,request_type,product,details,customer_name,CASE WHEN ?='owner' THEN contact ELSE '' END AS contact,target_price,status,created_at,updated_at FROM customer_feature_requests ORDER BY created_at DESC LIMIT 500").bind(u.role).all();return json({requests:rows.results||[]})}
-  if(route==='customer-feature-requests'&&sub&&method==='PATCH'){if(u.role!=='owner')return fail('تعديل طلبات ميزات العملاء لرئيس التنفيذ فقط.',403);const b=await body(request),status=String(b.status||'');if(!['جديد','قيد المراجعة','تم التواصل','مكتمل','مرفوض'].includes(status))return fail('حالة الطلب غير صحيحة.');if(u.role==='deputy_ceo'&&status!=='قيد المراجعة')return fail('نائب الرئيس التنفيذي يستطيع إحالة الطلب إلى قيد المراجعة فقط؛ التواصل والإغلاق والرفض لرئيس التنفيذ.',403);const r=await env.DB.prepare('UPDATE customer_feature_requests SET status=?,updated_at=? WHERE id=?').bind(status,new Date().toISOString(),sub).run();if(!r.meta?.changes)return fail('لم يتم العثور على الطلب.',404);await log(env,u.id,'تحديث حالة طلب أداة عميل '+sub+' إلى '+status);return json({ok:true,message:'تم تحديث حالة الطلب.'})}
+  if(route==='customer-feature-requests'&&sub&&method==='PATCH'){if(!['owner','deputy_ceo'].includes(u.role))return fail('تعديل طلبات ميزات العملاء متاح لرئيس التنفيذ ونائب الرئيس التنفيذي فقط.',403);const b=await body(request),status=String(b.status||'');if(!['جديد','قيد المراجعة','تم التواصل','مكتمل','مرفوض'].includes(status))return fail('حالة الطلب غير صحيحة.');if(u.role==='deputy_ceo'&&status!=='قيد المراجعة')return fail('نائب الرئيس التنفيذي يستطيع إحالة الطلب إلى قيد المراجعة فقط؛ التواصل والإغلاق والرفض لرئيس التنفيذ.',403);const r=await env.DB.prepare('UPDATE customer_feature_requests SET status=?,updated_at=? WHERE id=?').bind(status,new Date().toISOString(),sub).run();if(!r.meta?.changes)return fail('لم يتم العثور على الطلب.',404);await log(env,u.id,'تحديث حالة طلب أداة عميل '+sub+' إلى '+status);return json({ok:true,message:'تم تحديث حالة الطلب.'})}
   if(route==='customer-engagement'&&method==='GET'){if(!['owner','deputy_ceo'].includes(u.role))return fail('هذه البيانات لرئيس التنفيذ ونائب الرئيس التنفيذي فقط.',403);const reviews=await env.DB.prepare('SELECT id,product,rating,details,customer_name,status,created_at FROM customer_reviews ORDER BY created_at DESC LIMIT 300').all();const restocks=await env.DB.prepare("SELECT id,product,customer_name,CASE WHEN ?='owner' THEN contact ELSE '' END AS contact,status,created_at FROM restock_requests ORDER BY created_at DESC LIMIT 300").bind(u.role).all();const votes=await env.DB.prepare('SELECT choice,COUNT(*) count FROM customer_poll_votes GROUP BY choice').all();return json({reviews:reviews.results,restocks:restocks.results,votes:Object.fromEntries(votes.results.map(x=>[x.choice,x.count]))})}
   if(route==='restock-request-status'&&method==='POST'){if(u.role!=='owner')return fail('إدارة طلبات التوفر لرئيس التنفيذ فقط.',403);const b=await body(request),requestId=String(b.id||''),status=String(b.status||'');if(!requestId||!['قيد التحقق','تم التواصل','تم التوفير','غير متوفر'].includes(status))return fail('حالة طلب غير صالحة.');const r=await env.DB.prepare('UPDATE restock_requests SET status=? WHERE id=?').bind(status,requestId).run();if(!r.meta?.changes)return fail('لم يتم العثور على طلب التوفر.',404);return json({ok:true,message:'تم تحديث حالة طلب التوفر.'})}
   if(route==='customer-review-moderate'&&method==='POST'){if(u.role!=='owner')return fail('اعتماد التقييمات لرئيس التنفيذ فقط.',403);const b=await body(request),reviewId=String(b.id||''),status=String(b.status||'');if(!reviewId||!['معتمد','مرفوض'].includes(status))return fail('طلب مراجعة غير صالح.');const r=await env.DB.prepare('UPDATE customer_reviews SET status=? WHERE id=?').bind(status,reviewId).run();return json({ok:true,changes:r.meta?.changes||0})}
@@ -640,12 +640,12 @@ export async function onRequest({request,env}) {
    return json({rooms:rows.results});
   }
   if(route==='rooms'&&method==='POST'){
-   if(u.role!=='owner')return fail('إنشاء القاعات ودعوة الأعضاء متاح لرئيس التنفيذ فقط.',403);
+   if(!['owner','deputy_ceo'].includes(u.role))return fail('إنشاء القاعات ودعوة الأعضاء متاح لرئيس التنفيذ ونائب الرئيس التنفيذي فقط.',403);
    const b=await body(request),name=String(b.name||'').trim(),ids=Array.isArray(b.member_ids)?[...new Set(b.member_ids.filter(x=>typeof x==='string'))]:[];
    if(!name||name.length>80)return fail('اكتب اسماً للقاعة لا يتجاوز 80 حرفاً.');
    if(ids.length>120)return fail('عدد المدعوين أكبر من الحد المسموح.');
    const all=[...new Set([u.id,...ids])],marks=all.map(()=>'?').join(',');
-   const people=await env.DB.prepare("SELECT id FROM users WHERE active=1 AND role IN ('owner','manager','assistant_manager','employee') AND id IN ("+marks+")").bind(...all).all();
+   const people=await env.DB.prepare("SELECT id FROM users WHERE active=1 AND role IN ('owner','deputy_ceo','manager','assistant_manager','employee') AND id IN ("+marks+")").bind(...all).all();
    if(people.results.length!==all.length)return fail('تأكد أن جميع المدعوين حسابات موظفين أو مديرين نشطة.');
    const roomId=id(),now=new Date().toISOString();
    await env.DB.prepare('INSERT INTO chat_rooms(id,name,created_by,created_at) VALUES(?,?,?,?)').bind(roomId,name,u.id,now).run();
@@ -722,7 +722,7 @@ export async function onRequest({request,env}) {
    let rows,targets=[];
    if(['owner','deputy_ceo'].includes(u.role)){
     rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(day).all();
-    targets=(u.role==='owner'?(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND role IN ('employee','manager','assistant_manager') AND id<>? ORDER BY role,name").bind(u.id).all()).results:[]);
+    targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND role IN ('employee','manager','assistant_manager') AND id<>? ORDER BY role,name").bind(u.id).all()).results;
    }else if(u.role==='manager'){
     rows=await env.DB.prepare("SELECT a.*,u.name user_name,u.role user_role FROM attendance a JOIN users u ON u.id=a.user_id WHERE u.department_id=? AND date(datetime(a.created_at,'+3 hours'))=? ORDER BY a.created_at DESC LIMIT 500").bind(u.department_id,day).all();
     targets=(await env.DB.prepare("SELECT id,name,role FROM users WHERE active=1 AND department_id=? AND role IN ('assistant_manager','employee') AND id<>? ORDER BY role,name").bind(u.department_id,u.id).all()).results;
@@ -739,11 +739,11 @@ export async function onRequest({request,env}) {
    if(!['حضور','انصراف','غياب'].includes(kind))return fail('نوع تسجيل غير صحيح.');
    const targetId=kind==='حضور'?u.id:String(b.user_id||'');
    if(kind==='انصراف'||kind==='غياب'){
-    if(!['owner','manager','assistant_manager'].includes(u.role))return fail('تسجيل الانصراف أو الغياب الإداري غير متاح لهذا الحساب.',403);
+    if(!['owner','deputy_ceo','manager','assistant_manager'].includes(u.role))return fail('تسجيل الانصراف أو الغياب الإداري غير متاح لهذا الحساب.',403);
     if(!targetId||targetId===u.id)return fail('لا يمكنك تسجيل انصراف أو غياب نفسك من هذا النموذج.',403);
     const target=await env.DB.prepare('SELECT id,role,department_id,active FROM users WHERE id=?').bind(targetId).first();
     if(!target||!target.active)return fail('الحساب المحدد غير موجود أو غير نشط.');
-    const allowed=u.role==='owner'
+    const allowed=['owner','deputy_ceo'].includes(u.role)
       ?['employee','manager','assistant_manager'].includes(target.role)
       :u.role==='manager'
        ?target.department_id===u.department_id&&['assistant_manager','employee'].includes(target.role)
