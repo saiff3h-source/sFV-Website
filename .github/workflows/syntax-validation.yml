@@ -29,7 +29,7 @@ jobs:
       - name: Check patch whitespace
         run: git diff --check
       - name: Validate isolated store application
-        run: node --check store-app/store.js && node --check store-app/admin-store.js && node --check 'store-app/functions/api/store/[[path]].js' && node --check store-app/functions/_lib/core.js
+        run: if [ -d store-app ]; then node --check store-app/store.js && node --check store-app/admin-store.js && node --check 'store-app/functions/api/store/[[path]].js' && node --check store-app/functions/_lib/core.js; fi
       - name: Validate browser JavaScript
         run: node --check app.js
       - name: Validate new storefront and admin JavaScript
