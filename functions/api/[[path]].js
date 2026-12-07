@@ -21,7 +21,7 @@ const marketWatchPriceFromHtml=html=>{
  const walk=(x)=>{if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(walk);return}const type=String(x['@type']||'').toLowerCase();if(type.includes('offer')||x.price!==undefined||x.lowPrice!==undefined){const currency=x.priceCurrency||x.currency||'';if(x.price!==undefined)add(x.price,currency);if(x.lowPrice!==undefined)add(x.lowPrice,currency);if(x.highPrice!==undefined&&x.lowPrice===undefined)add(x.highPrice,currency)}for(const [k,v] of Object.entries(x)){if(k!=='price'&&k!=='lowPrice'&&k!=='highPrice')walk(v)}};
  for(const block of scripts){const raw=block.replace(/^<script\b[^>]*>/i,'').replace(/<\/script>$/i,'').trim();try{walk(JSON.parse(raw))}catch{}}
  const metas=html.match(/<meta\b[^>]*>/gi)||[];
- const attr=(tag,key)=>{const m=tag.match(new RegExp('(?:^|\\\\s)'+key+'\\\\s*=\\\\s*["\\\\']([^"\\\\']*)["\\\\']','i'));return m?m[1]:''};
+ const attr=(tag,key)=>{const m=tag.match(new RegExp(key+"\\\\s*=\\\\s*(\\"[^\\"]*\\"|'[^']*')","i"));return m?m[1].slice(1,-1):''};
  for(const tag of metas){const key=(attr(tag,'property')||attr(tag,'itemprop')||attr(tag,'name')).toLowerCase();if(['product:price:amount','og:price:amount','price','itemprop=price'].includes(key))add(attr(tag,'content'),attr(tag,'currency')||'')}
  const itemPrice=html.match(/<[^>]+itemprop=["']price["'][^>]*content=["']([0-9.,]+)["']/i);if(itemPrice)add(itemPrice[1]);
  return candidates.length?Math.min(...candidates):null;
@@ -372,8 +372,8 @@ export async function onRequest({request,env}) {
    }
    const sources=(await env.DB.prepare('SELECT * FROM market_price_watch_sources ORDER BY product_name LIMIT 100').all()).results||[];
    const force=url.searchParams.get('refresh')==='1';
-   const due=sources.filter(x=>force||!x.last_checked_at||Date.now()-Date.parse(x.last_checked_at)>=48*60*60*1000).slice(0,4);
-   for(const source of due)await refreshMarketWatchSource(env,source);
+   const due=sources.filter(x=>force||!x.last_checked_at||Date.now()-Date.parse(x.last_checked_at)>=48*60*60*1000).slice(0,20);
+   await Promise.all(due.map(source=>refreshMarketWatchSource(env,source)));
    const updated=(await env.DB.prepare('SELECT s.*, (SELECT COUNT(*) FROM market_price_watch_history h WHERE h.source_id=s.id) history_count,(SELECT h.price FROM market_price_watch_history h WHERE h.source_id=s.id ORDER BY h.observed_at DESC LIMIT 1 OFFSET 1) previous_price FROM market_price_watch_sources s ORDER BY s.product_name LIMIT 100').all()).results||[];
    return json({sources:updated,checked_now:due.length,interval_hours:48,checked_at:new Date().toISOString(),automatic_mode:'on_admin_open'});
   }
