@@ -182,7 +182,7 @@ sfvLoadPoll();sfvLoadReviews()}
 async function sfvLoadPoll(){try{const r=await fetch('/api/community-poll'),d=await r.json();if(!r.ok)return;const labels={gaming:'ملحقات الألعاب',pc:'قطع الكمبيوتر',mobile:'إكسسوارات الجوال'};document.getElementById('pollResults').textContent='النتائج الحالية: '+Object.entries(d.results||{}).map(([k,v])=>(labels[k]||k)+': '+v).join(' · ')}catch{}}
 async function sfvLoadReviews(){try{const r=await fetch('/api/customer-reviews'),d=await r.json();if(!r.ok)return;const box=document.getElementById('publicReviews');box.innerHTML=(d.reviews||[]).map(x=>'<article class="task"><b>'+escapeHtmlSfv(x.product)+'</b> · '+x.rating+'/5<p>'+escapeHtmlSfv(x.details)+'</p><small>'+escapeHtmlSfv(x.customer_name)+' · '+new Date(x.created_at).toLocaleDateString('ar-SA')+'</small></article>').join('')||'لا توجد تقييمات منشورة بعد.'}catch{}}
 setupCustomerExperience();
-document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();renderMice();loadMice();updateCount();
+document.getElementById("year").textContent=new Date().getFullYear();applyReferralFromUrl();renderPackages();renderMice();sfvDecorateCards();const sfvProductObserver=new MutationObserver(()=>sfvDecorateCards());const sfvProductRoot=document.getElementById("secondSection");if(sfvProductRoot)sfvProductObserver.observe(sfvProductRoot,{childList:true,subtree:true});window.addEventListener("storage",e=>{if(e.key===sfvWishlistKey){sfvRenderWishlist();sfvDecorateCards()}});loadMice();updateCount();
 </script>
 
 </body></html>
