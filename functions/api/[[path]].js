@@ -182,15 +182,14 @@ export async function onRequest({request,env}) {
    const [blockedCombo,blockedIp]=await Promise.all([rateBlocked(env,comboKey,5,windowMs),rateBlocked(env,ipKey,25,windowMs)]);
    if(blockedCombo||blockedIp){await triggerSecurityBackup(env,'login_rate_limit');return fail('محاولات دخول كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.',429);}
    const valid=validEmail(email)&&typeof b.password==='string'&&b.password.length<=128;
-   const [u]=await Promise.all([valid?env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first():Promise.resolve(null)]);
+   const [u]=await Promise.all([valid?env.DB.prepare('SELECT u.*,d.name department_name FROM users u LEFT JOIN departments d ON d.id=u.department_id WHERE u.email=?').bind(email).first():Promise.resolve(null)]);
    const passwordMatch=await checkPassword(typeof b.password==='string'?b.password:'',u?.password_salt||'00000000000000000000000000000000',u?.password_hash||'0'.repeat(64));
    const [termination]=u?await Promise.all([env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(u.id).first()]):[null];
    const disabled=u?(!u.active||!!termination):true;
    if(!u||disabled||!passwordMatch){await Promise.all([rateFailure(env,comboKey,5,windowMs),rateFailure(env,ipKey,25,windowMs)]);return fail('بيانات الدخول غير صحيحة.',401)}
    if(u.role!=='owner'&&!isAdminWorkTime())return fail('الإدارة مغلقة خارج وقت الدوام. الدخول متاح لرئيس التنفيذ فقط.',403);
-   await rateClear(env,comboKey);
    const safeUser={id:u.id,name:u.name,email:u.email,whatsapp_phone:u.whatsapp_phone,role:u.role,department_id:u.department_id,department_name:u.department_name||null,active:u.active};
-   return await issueSession(env,u.id,'تسجيل الدخول',safeUser)
+   return await issueSession(env,u.id,'تسجيل الدخول',safeUser,comboKey)
   }
   if(route==='logout'&&method==='POST'){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(token){const d=await digest(token);await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(d).run()}return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':cookie('',0),'cache-control':'no-store'}})}
   if(route==='rewards'&&method==='GET'){
@@ -1043,4 +1042,4 @@ export async function onRequest({request,env}) {
 }
 function roleLabel(r){return r==='manager'?'المدير':'الموظف'}
 async function digest(value){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
-async function issueSession(env,uid,message,user=null){const token=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');const now=Date.now();await env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires_at<=?').bind(now),env.DB.prepare('DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions WHERE user_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 4)').bind(uid),env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(await digest(token),uid,now+7*86400000)]);try{await log(env,uid,message)}catch(e){console.error('SFV activity log failed',e)}return new Response(JSON.stringify(user?{ok:true,user}:{ok:true}),{headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','set-cookie':cookie(token,604800)}})}
+async function issueSession(env,uid,message,user=null,clearRateKey=null){const token=[...crypto.getRandomValues(new Uint8Array(32))].map(x=>x.toString(16).padStart(2,'0')).join('');const now=Date.now();const statements=[env.DB.prepare('DELETE FROM sessions WHERE expires_at<=?').bind(now),env.DB.prepare('DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions WHERE user_id=? ORDER BY rowid DESC LIMIT -1 OFFSET 4)').bind(uid),env.DB.prepare('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)').bind(await digest(token),uid,now+7*86400000)];if(clearRateKey)statements.unshift(env.DB.prepare('DELETE FROM security_rate_limits WHERE rate_key=?').bind(clearRateKey));await env.DB.batch(statements);try{await log(env,uid,message)}catch(e){console.error('SFV activity log failed',e)}return new Response(JSON.stringify(user?{ok:true,user}:{ok:true}),{headers:{'content-type':'application/json','cache-control':'no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','set-cookie':cookie(token,604800)}})}
