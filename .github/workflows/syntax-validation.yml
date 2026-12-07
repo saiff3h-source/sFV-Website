@@ -2,7 +2,7 @@ name: SFV syntax validation
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, standalone-store]
   push:
     branches: [main]
 
@@ -28,6 +28,8 @@ jobs:
           node-version: 22
       - name: Check patch whitespace
         run: git diff --check
+      - name: Validate isolated store application
+        run: node --check store-app/store.js && node --check store-app/admin-store.js && node --check 'store-app/functions/api/store/[[path]].js' && node --check store-app/functions/_lib/core.js
       - name: Validate browser JavaScript
         run: node --check app.js
       - name: Validate new storefront and admin JavaScript
