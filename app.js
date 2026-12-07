@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
 let me=null, data={};
-updateSFVClock();setInterval(updateSFVClock,1000);
+updateSFVClock();setInterval(updateSFVClock,30000);
 const sfvPerformance={samples:[],slow:[],lastApiMs:0,failures:0,requests:0};
 function sfvPerformanceSensor(path,elapsed,ok){
  sfvPerformance.lastApiMs=Math.round(elapsed);sfvPerformance.requests++;if(!ok)sfvPerformance.failures++;
@@ -12,7 +12,7 @@ function sfvPerformanceSensor(path,elapsed,ok){
  if(el){
   const conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   const net=conn?.effectiveType?(' · '+conn.effectiveType):'';
-  const avg=Math.round(sfvPerformance.samples.reduce((a,b)=>a+b,0)/sfvPerformance.samples.length);
+  const recent=sfvPerformance.samples.slice(-10);const avg=Math.round(recent.reduce((a,b)=>a+b,0)/Math.max(1,recent.length));
   const failed=sfvPerformance.failures?(' · أخطاء '+sfvPerformance.failures):'';
   el.textContent='مستشعر الإدارة: '+(sfvPerformance.failures?'يراقب أخطاء الاتصال':avg<450?'سريع':avg<1200?'مستقر':'بطيء')+' · '+avg+'ms'+net+failed;
   el.title='متوسط زمن استجابة آخر 30 طلب إدارة مع عدّاد أخطاء الاتصال؛ القياس محلي داخل جلسة الإدارة.';
