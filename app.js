@@ -261,7 +261,7 @@ async function refresh(){try{
  $('deptAdmin').classList.toggle('hidden',me.role!=='owner');
  $('newDept').innerHTML=data.departments.map(d=>'<option value="'+esc(d.id)+'">'+esc(d.name)+'</option>').join('');
  $('taskAssignee').innerHTML=data.staff.filter(s=>s.active&&!s.terminated_at&&s.role==='employee').map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('');
- $('roomCreate').classList.toggle('hidden',me.role!=='owner');
+ $('roomCreate').classList.toggle('hidden',!['owner','deputy_ceo'].includes(me.role));
  $('staffList').innerHTML=data.staff.map(s=>{
   const isTerminated=!!s.terminated_at;
   const actions=!isTerminated&&s.role!=='owner'&&['owner','manager'].includes(me.role)?' <button class="secondary" onclick="toggleStaff(\''+s.id+'\','+(!s.active)+')">'+(s.active?'إيقاف':'تفعيل')+'</button> <button style="background:#9b3038;color:white" onclick="terminateStaff(\''+s.id+'\')">فصل نهائي</button>':'';
@@ -437,6 +437,16 @@ async function updateOrder(id){
 async function downloadBackup(){if(me?.role!=='owner')return alert('النسخ الاحتياطي خاص برئيس التنفيذ.');try{const b=await api('backup'),blob=new Blob([JSON.stringify(b,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='sfv-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);alert('تم تنزيل نسخة البيانات الاحتياطية. احتفظ بها في مكان آمن.')}catch(e){alert(e.message)}}
 async function cancelTask(id){if(!confirm('هل تريد إلغاء هذه المهمة؟ ستبقى محفوظة في السجل بحالة ملغاة.'))return;try{await api('tasks/'+id+'/cancel',{method:'POST'});alert('تم إلغاء المهمة.');await refresh()}catch(e){alert(e.message)}}
 async function submitReview(){try{await api('reviews',{method:'POST',body:JSON.stringify({user_id:$('reviewUser').value,score:Number($('reviewScore').value),notes:$('reviewNotes').value})});$('reviewNotes').value='';alert('تم حفظ التقييم.');await loadReviews()}catch(e){alert(e.message)}}
+async function loadSuggestions(){
+ if(!['owner','manager'].includes(me?.role))return;
+ const box=$('suggestionList');if(!box)return;
+ box.innerHTML='<p class="muted">جارٍ تحميل الاقتراحات…</p>';
+ try{
+  const r=await api('suggestions');
+  const items=r.suggestions||[];
+  box.innerHTML=items.map(x=>'<article class="task"><b>'+esc(x.title||'اقتراح دون عنوان')+'</b><p style="white-space:pre-wrap">'+esc(x.details||'لا توجد تفاصيل إضافية')+'</p><small>'+esc(x.user_name||'موظف')+' · '+esc(roleName(x.user_role))+' · '+formatDate(x.created_at)+'</small></article>').join('')||'<p class="muted">لا توجد اقتراحات موظفين حالياً.</p>';
+ }catch(e){box.innerHTML='<div class="notice error">تعذر تحميل الاقتراحات: '+esc(e.message)+'</div>';}
+}
 async function loadReviews(){if(!['owner','manager'].includes(me.role))return;try{const r=await api('reviews');$('reviewList').innerHTML=r.reviews.map(x=>'<div class="task"><b>'+esc(x.reviewed_name)+' — '+roleName(x.reviewed_role)+'</b><p>التقييم: '+x.score+'/5</p><p>'+esc(x.notes||'لا توجد ملاحظات')+'</p><small>بواسطة '+esc(x.reviewer_name)+' · '+formatDate(x.created_at)+'</small></div>').join('')||'لا توجد تقييمات.'}catch(e){$('reviewList').textContent=e.message}}
 async function submitSuggestion(){try{await api('suggestions',{method:'POST',body:JSON.stringify({title:$('suggestionTitle').value,details:$('suggestionDetails').value})});$('suggestionTitle').value='';$('suggestionDetails').value='';alert('تم إرسال الاقتراح.')}catch(e){alert(e.message)}}
 async function loadCustomerSuggestions(){
