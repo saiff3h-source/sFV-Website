@@ -76,8 +76,8 @@ async function loadApp(){$('auth').classList.add('hidden');$('app').classList.re
 let activeChatRoom=null;
 async function loadRooms(){
  // Show the owner's create form independently of room-list loading.
- $('roomCreate').classList.toggle('hidden',me?.role!=='owner');
- if(me?.role==='owner'){
+ $('roomCreate').classList.toggle('hidden',!['owner','deputy_ceo'].includes(me?.role));
+ if(['owner','deputy_ceo'].includes(me?.role)){
   const staff=(data.staff||[]).filter(x=>x.id!==me.id&&x.active&&!x.terminated_at&&['manager','assistant_manager','employee'].includes(x.role));
   $('roomInviteList').innerHTML=staff.map(x=>'<label class="task" style="display:block;margin:5px 0"><input type="checkbox" class="room-invite" value="'+esc(x.id)+'"> '+esc(x.name)+' — '+esc(roleName(x.role))+'</label>').join('')||'<p class="muted">لا يوجد موظفون نشطون لدعوتهم.</p>';
  }
@@ -88,7 +88,7 @@ async function loadRooms(){
  }catch(e){$('roomsList').textContent='تعذر تحميل القاعات: '+e.message}
 }
 async function createChatRoom(){
- if(me?.role!=='owner')return;
+ if(!['owner','deputy_ceo'].includes(me?.role))return;
  const name=$('roomName').value.trim(),member_ids=[...document.querySelectorAll('.room-invite:checked')].map(x=>x.value);
  if(!name)return alert('اكتب اسم القاعة.');
  if(!member_ids.length&&!confirm('لم تختر أعضاء. إنشاء قاعة لك وحدك؟'))return;
