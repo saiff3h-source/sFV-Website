@@ -7,6 +7,11 @@ async function ensureStore(env){
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_products(id TEXT PRIMARY KEY,category_id TEXT NOT NULL REFERENCES store_categories(id),name TEXT NOT NULL,brand TEXT NOT NULL DEFAULT '',model_number TEXT NOT NULL,sku TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',price REAL NOT NULL CHECK(price>=0),compare_at_price REAL,image_url TEXT,attributes_json TEXT NOT NULL DEFAULT '{}',stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK(stock_quantity>=0),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_orders(id TEXT PRIMARY KEY,order_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_email TEXT,items_json TEXT NOT NULL,total REAL NOT NULL,status TEXT NOT NULL DEFAULT 'جديد',notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+ const orderCols=await env.DB.prepare("PRAGMA table_info(store_orders)").all();
+ const colNames=new Set((orderCols.results||[]).map(x=>x.name));
+ if(!colNames.has('delivery_address'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN delivery_address TEXT NOT NULL DEFAULT ''").run();
+ if(!colNames.has('payment_method'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'الدفع عند الاستلام'").run();
+ if(!colNames.has('payment_status'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'غير محصل'").run();
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_stock_movements(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES store_products(id),movement_type TEXT NOT NULL,quantity_change INTEGER NOT NULL,quantity_after INTEGER NOT NULL,reason TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)").run();
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_products_category_active ON store_products(category_id,active,name)").run();
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_stock_product_created ON store_stock_movements(product_id,created_at)").run();
@@ -36,15 +41,16 @@ export async function onRequest({request,env,params}){
   await ensureStore(env);
   const method=request.method.toUpperCase(),parts=new URL(request.url).pathname.replace(/^\/api\/store\/?/,'').split('/').filter(Boolean),route=parts[0]||'',sub=parts[1]||'';
   if(method==='POST'&&route==='orders'){
-   const b=await readBody(request),name=clean(b.name,70),phone=clean(b.phone,25),email=clean(b.email,120),notes=clean(b.notes,500);
+   const b=await readBody(request),name=clean(b.name,70),phone=clean(b.phone,25),email=clean(b.email,120),address=clean(b.delivery_address,500),notes=clean(b.notes,500);
    if(!name||phone.replace(/[^0-9+]/g,'').length<8)return fail('أدخل الاسم ورقم التواصل الصحيح.');
+   if(address.length<10)return fail('أدخل عنوان التوصيل بالتفصيل.');
    if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('البريد الإلكتروني غير صحيح.');
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>20)return fail('السلة فارغة أو غير صحيحة.');
    const merged=new Map();for(const x of b.items){const q=Number(x.quantity);if(typeof x.id!=='string'||!Number.isInteger(q)||q<1||q>10)return fail('تحقق من المنتجات والكميات.');merged.set(x.id,(merged.get(x.id)||0)+q);}
    const items=[];let total=0;
    for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),quantity:q});total+=Number(p.price)*q;}
    const oid=id(),now=new Date().toISOString(),orderNo='SFV-'+now.slice(2,10).replace(/-/g,'')+'-'+oid.slice(0,6).toUpperCase();
-   await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,JSON.stringify(items),total,notes,now,now).run();
+   await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
    return json({ok:true,order_no:orderNo,total,status:'جديد'});
   }
   if(method==='GET'&&route==='orders'){
@@ -70,7 +76,10 @@ export async function onRequest({request,env,params}){
    }
    if(ops.length){const result=await env.DB.batch(ops);for(let i=0;i<result.length;i+=2){if(!(result[i]?.meta?.changes>0))return fail('تغير المخزون أثناء العملية؛ أعد المحاولة.',409);}}
    await env.DB.prepare('UPDATE store_orders SET status=?,updated_at=? WHERE id=?').bind(status,now,sub).run();
-   if(status==='مكتمل')await env.DB.prepare("INSERT INTO finance_entries(id,kind,amount,description,entry_date,created_by,created_at) VALUES(?,'إيراد',?,?,?,?,?)").bind(id(),Number(order.total),'مبيعات متجر '+order.order_no,now.slice(0,10),user.id,now).run();
+   if(status==='مكتمل'){
+    await env.DB.prepare("UPDATE store_orders SET payment_status='محصل' WHERE id=?").bind(sub).run();
+    await env.DB.prepare("INSERT INTO finance_entries(id,kind,amount,description,entry_date,created_by,created_at) VALUES(?,'إيراد',?,?,?,?,?)").bind(id(),Number(order.total),'مبيعات متجر '+order.order_no+' - الدفع عند الاستلام',now.slice(0,10),user.id,now).run();
+   }
    await log(env,user.id,'تحديث طلب متجر '+order.order_no+' إلى '+status);return json({ok:true});
   }
   if(method==='GET'&&route==='categories'){
