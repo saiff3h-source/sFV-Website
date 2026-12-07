@@ -30,6 +30,8 @@ jobs:
         run: git diff --check
       - name: Validate browser JavaScript
         run: node --check app.js
+      - name: Validate new storefront and admin JavaScript
+        run: node --check store.js && node --check admin-store.js && node --check 'functions/api/store/[[path]].js'
       - name: Validate shared authorization helpers
         run: node --check functions/_lib/core.js
       - name: Validate Pages middleware
