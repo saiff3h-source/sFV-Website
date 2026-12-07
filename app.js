@@ -459,7 +459,7 @@ async function loadCustomerFeatureRequests(){
   const r=await api('customer-feature-requests');
   if(!Array.isArray(r.requests))throw Error('استجابة الخادم غير مكتملة. حدّث الصفحة وحاول مرة أخرى.');
   const labels={price_watch:'مراقبة سعر',pc_build:'تجميعة كمبيوتر',product_question:'سؤال منتج'};
-  const statusButtons=me?.role==='owner'?[['قيد المراجعة','secondary'],['تم التواصل','secondary'],['مكتمل',''],['مرفوض','secondary']]:[['قيد المراجعة','secondary'],['تم التواصل','secondary']];
+  const statusButtons=me?.role==='owner'?[['قيد المراجعة','secondary'],['تم التواصل','secondary'],['مكتمل',''],['مرفوض','secondary']]:[['قيد المراجعة','secondary']];
   box.innerHTML=r.requests.map(x=>{
    const buttons=statusButtons.map(([status,style])=>'<button type="button" class="'+style+'" onclick="setCustomerFeatureStatus(\''+esc(x.id)+'\',\''+status+'\',this)">'+status+'</button>').join('');
    return '<article class="task"><div class="section-title"><b>'+esc(labels[x.request_type]||x.request_type)+' — '+esc(x.product)+'</b><span class="tag">'+esc(x.status||'جديد')+'</span></div><p style="white-space:pre-wrap">'+esc(x.details)+'</p>'+(x.target_price?'<p>السعر المستهدف: '+moneySAR(x.target_price)+'</p>':'')+'<p>العميل: '+esc(x.customer_name)+' · التواصل: '+esc(x.contact)+'</p><small>تاريخ الإرسال: '+formatDate(x.created_at)+(x.updated_at?' · آخر تحديث: '+formatDate(x.updated_at):'')+'</small><div class="row">'+buttons+'</div></article>';
