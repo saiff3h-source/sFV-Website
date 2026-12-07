@@ -16,7 +16,7 @@ function sfvPerformanceSensor(path,elapsed,ok){
   const failed=sfvPerformance.failures?(' · أخطاء '+sfvPerformance.failures):'';
   el.textContent='مستشعر الإدارة: '+(!ok?'تعذر الاتصال':latest<450?'سريع':latest<1200?'مستقر':'بطيء')+' · '+latest+'ms'+net+failed;
   el.title='زمن آخر طلب API ('+pathLabel+'). هذا قياس فعلي يشمل اتصال الشبكة؛ قد يتأثر بنوع الشبكة وبعد الخادم.';
-  el.style.color=sfvPerformance.failures?'#ff8585':avg<450?'#55e6c1':avg<1200?'#c5f36a':'#ff8585';
+  el.style.color=!ok?'#ff8585':latest<450?'#55e6c1':latest<1200?'#c5f36a':'#ff8585';
  }
 }
 const sfvFaults=[];
