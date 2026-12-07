@@ -241,6 +241,8 @@ document.getElementById("year").textContent=new Date().getFullYear();applyReferr
   if(lastGrid)lastGrid.insertAdjacentElement('afterend',disclaimer);else catalog.append(disclaimer);
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addMarketNotes,{once:true});else addMarketNotes();
+ function addWarrantyPolicy(){const host=document.querySelector('#secondSection');if(!host||host.querySelector('.sfv-warranty-policy'))return;const box=document.createElement('aside');box.className='sfv-market-panel sfv-warranty-policy';box.innerHTML='<h3>سياسة الضمان والاسترجاع</h3><p>تعرض مدة الضمان والاسترجاع المعتمدة حاليًا من إدارة SF V. تُثبت المدة على الطلب عند إرساله، وأي تحديث لاحق يسري على الطلبات الجديدة.</p><p id="sfvWarrantyPolicyText">جارٍ تحميل المدة المعتمدة…</p>';host.prepend(box);fetch('/api/store-policy').then(r=>r.ok?r.json():Promise.reject()).then(d=>{const p=d.policy||{};const el=box.querySelector('#sfvWarrantyPolicyText');if(el)el.textContent='الضمان: '+(p.warranty_days||1)+' يوم · الاسترجاع: '+(p.return_days||1)+' يوم'}).catch(()=>{const el=box.querySelector('#sfvWarrantyPolicyText');if(el)el.textContent='تُحدد المدة النهائية عند تأكيد الطلب من الإدارة.'})}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addWarrantyPolicy,{once:true});else addWarrantyPolicy();
 })();
 </script>
 </body></html>
