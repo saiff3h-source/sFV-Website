@@ -7,6 +7,43 @@ const sameOrigin=request=>request.headers.get('Origin')===new URL(request.url).o
 const validEmail=x=>typeof x==='string'&&x.length<=160&&x.includes('@')&&x.lastIndexOf('.')>x.indexOf('@')+1;
 const normalizeWhatsApp=x=>{if(typeof x!=='string')return '';let v=x.trim().replace(/[\s().-]/g,'');if(v.startsWith('00'))v='+'+v.slice(2);const digits=v.replace(/\D/g,'');return digits.length>=7&&digits.length<=15?(v.startsWith('+')?'+':'')+digits:''};
 const passwordOK=x=>typeof x==='string'&&x.length>=12&&x.length<=128;
+
+const marketWatchAllowedHost=host=>['amazon.sa','noon.com','jarir.com','extra.com','microless.com','infiniarc.com'].some(d=>host===d||host.endsWith('.'+d));
+const marketWatchSafeUrl=value=>{
+ let u;try{u=new URL(String(value||''))}catch{return null}
+ if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443'||!marketWatchAllowedHost(u.hostname.toLowerCase())||u.hostname.includes('..'))return null;
+ u.hash='';return u;
+};
+const marketWatchPriceFromHtml=html=>{
+ const candidates=[];
+ const add=(v,c='')=>{const n=Number(String(v||'').replace(/[,٬\s]/g,''));if(Number.isFinite(n)&&n>0&&n<=1000000&&(!c||/^SAR|ر\.س|ريال/i.test(c)))candidates.push(n)};
+ const scripts=html.match(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi)||[];
+ const walk=(x)=>{if(!x||typeof x!=='object')return;if(Array.isArray(x)){x.forEach(walk);return}const type=String(x['@type']||'').toLowerCase();if(type.includes('offer')||x.price!==undefined||x.lowPrice!==undefined){const currency=x.priceCurrency||x.currency||'';if(x.price!==undefined)add(x.price,currency);if(x.lowPrice!==undefined)add(x.lowPrice,currency);if(x.highPrice!==undefined&&x.lowPrice===undefined)add(x.highPrice,currency)}for(const [k,v] of Object.entries(x)){if(k!=='price'&&k!=='lowPrice'&&k!=='highPrice')walk(v)}};
+ for(const block of scripts){const raw=block.replace(/^<script\b[^>]*>/i,'').replace(/<\/script>$/i,'').trim();try{walk(JSON.parse(raw))}catch{}}
+ const metas=html.match(/<meta\b[^>]*>/gi)||[];
+ const attr=(tag,key)=>{const m=tag.match(new RegExp('(?:^|\\\\s)'+key+'\\\\s*=\\\\s*["\\\\']([^"\\\\']*)["\\\\']','i'));return m?m[1]:''};
+ for(const tag of metas){const key=(attr(tag,'property')||attr(tag,'itemprop')||attr(tag,'name')).toLowerCase();if(['product:price:amount','og:price:amount','price','itemprop=price'].includes(key))add(attr(tag,'content'),attr(tag,'currency')||'')}
+ const itemPrice=html.match(/<[^>]+itemprop=["']price["'][^>]*content=["']([0-9.,]+)["']/i);if(itemPrice)add(itemPrice[1]);
+ return candidates.length?Math.min(...candidates):null;
+};
+async function refreshMarketWatchSource(env,source){
+ const now=new Date().toISOString(),url=marketWatchSafeUrl(source.source_url);
+ if(!url){await env.DB.prepare("UPDATE market_price_watch_sources SET status='رابط غير مسموح',last_error='النطاق غير موجود في قائمة المواقع المسموح بها',last_checked_at=?,updated_at=? WHERE id=?").bind(now,now,source.id).run();return}
+ try{
+  const response=await fetch(url.toString(),{method:'GET',redirect:'manual',headers:{'Accept':'text/html,application/xhtml+xml','Accept-Language':'ar-SA,ar;q=0.9,en;q=0.7','User-Agent':'SFV-MarketPriceMonitor/1.0 (+https://sfv-website.pages.dev)'},signal:AbortSignal.timeout(7000)});
+  if(response.status>=300&&response.status<400){await env.DB.prepare("UPDATE market_price_watch_sources SET status='تحويل محظور',last_error='المتجر أعاد تحويل الرابط؛ لم يتبعه النظام لأسباب أمنية',last_checked_at=?,updated_at=? WHERE id=?").bind(now,now,source.id).run();return}
+  if(!response.ok){await env.DB.prepare("UPDATE market_price_watch_sources SET status='تعذر الوصول',last_error=?,last_checked_at=?,updated_at=? WHERE id=?").bind('HTTP '+response.status,now,now,source.id).run();return}
+  const type=response.headers.get('content-type')||'';if(!/text\/html|application\/xhtml\+xml/i.test(type)){await env.DB.prepare("UPDATE market_price_watch_sources SET status='صيغة غير مدعومة',last_error='صفحة المتجر ليست HTML',last_checked_at=?,updated_at=? WHERE id=?").bind(now,now,source.id).run();return}
+  const html=await response.text();if(html.length>1000000){await env.DB.prepare("UPDATE market_price_watch_sources SET status='صفحة كبيرة',last_error='تجاوزت الصفحة حد القراءة الآمن',last_checked_at=?,updated_at=? WHERE id=?").bind(now,now,source.id).run();return}
+  const price=marketWatchPriceFromHtml(html);
+  if(price===null){await env.DB.prepare("UPDATE market_price_watch_sources SET status='لم يُعثر على سعر',last_error='لم تتوفر بيانات سعر واضحة قابلة للتحقق في الصفحة',last_checked_at=?,updated_at=? WHERE id=?").bind(now,now,source.id).run();return}
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO market_price_watch_history(id,source_id,price,observed_at) VALUES(?,?,?,?)").bind(id(),source.id,price,now),
+   env.DB.prepare("UPDATE market_price_watch_sources SET last_price=?,status='تم الرصد',last_error=NULL,last_checked_at=?,updated_at=? WHERE id=?").bind(price,now,now,source.id)
+  ]);
+ }catch(e){await env.DB.prepare("UPDATE market_price_watch_sources SET status='فشل الاتصال',last_error=?,last_checked_at=?,updated_at=? WHERE id=?").bind(String(e?.name==='TimeoutError'?'انتهت مهلة الاتصال':'تعذر جلب الصفحة').slice(0,160),now,now,source.id).run()}
+}
+
 const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
 const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));const hour=Number(v.hour);return !['Fri','Sat'].includes(v.weekday)&&hour>=13&&hour<22};
 async function createSecurityBackup(env,reason){
@@ -317,6 +354,30 @@ export async function onRequest({request,env}) {
    await log(env,u.id,'حفظ مقارنة أسعار سوق ('+clean.length+' عروض): '+product.name+' — المقترح '+suggested+' ريال');
    return json({ok:true,id:rid,product_name:product.name,offer_count:clean.length,median_price:median,cost_floor:floor,suggested_price:suggested,created_at:now,market_below_cost_floor:floor>median});
   }
+
+  if(route==='market-watch'&&['GET','POST'].includes(method)){
+   if(u.role!=='owner')return fail('مرصد أسعار السوق متاح لرئيس التنفيذ فقط.',403);
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_watch_sources(id TEXT PRIMARY KEY,product_type TEXT NOT NULL,product_id TEXT NOT NULL,product_name TEXT NOT NULL,store_label TEXT NOT NULL,source_url TEXT NOT NULL,last_price REAL,last_checked_at TEXT,status TEXT NOT NULL DEFAULT 'بانتظار أول رصد',last_error TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(product_type,product_id))").run();
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS market_price_watch_history(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,price REAL NOT NULL,observed_at TEXT NOT NULL)").run();
+   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_market_watch_history_source_time ON market_price_watch_history(source_id,observed_at)").run();
+   if(method==='POST'){
+    const b=await body(request),type=String(b.product_type||''),productId=String(b.product_id||'').trim(),store=String(b.store_label||'').trim(),safe=marketWatchSafeUrl(b.source_url);
+    if(!['mice','ram','storage','cpu','gpu'].includes(type)||!productId||!store||store.length>80||!safe)return fail('اختر منتجاً، واكتب اسم المتجر، واستخدم رابط HTTPS من المتاجر المسموح بها فقط.');
+    const product=type==='mice'?await env.DB.prepare('SELECT id,name FROM store_mice WHERE id=? AND active=1').bind(productId).first():await env.DB.prepare('SELECT id,name FROM market_price_catalog WHERE id=? AND category=? AND active=1').bind(productId,type).first();
+    if(!product)return fail('المنتج غير موجود أو غير نشط.',404);
+    const now=new Date().toISOString(),rid=id();
+    await env.DB.prepare("INSERT INTO market_price_watch_sources(id,product_type,product_id,product_name,store_label,source_url,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(product_type,product_id) DO UPDATE SET product_name=excluded.product_name,store_label=excluded.store_label,source_url=excluded.source_url,status='بانتظار الرصد',last_error=NULL,updated_at=excluded.updated_at").bind(rid,type,productId,product.name,store,safe.toString(),u.id,now,now).run();
+    await log(env,u.id,'إضافة أو تحديث رابط مراقبة سعر السوق: '+product.name);
+    return json({ok:true,message:'تم حفظ رابط المراقبة. سيُفحص عند فتح المرصد إذا حان موعد التحديث.'});
+   }
+   const sources=(await env.DB.prepare('SELECT * FROM market_price_watch_sources ORDER BY product_name LIMIT 100').all()).results||[];
+   const force=url.searchParams.get('refresh')==='1';
+   const due=sources.filter(x=>force||!x.last_checked_at||Date.now()-Date.parse(x.last_checked_at)>=48*60*60*1000).slice(0,4);
+   for(const source of due)await refreshMarketWatchSource(env,source);
+   const updated=(await env.DB.prepare('SELECT s.*, (SELECT COUNT(*) FROM market_price_watch_history h WHERE h.source_id=s.id) history_count,(SELECT h.price FROM market_price_watch_history h WHERE h.source_id=s.id ORDER BY h.observed_at DESC LIMIT 1 OFFSET 1) previous_price FROM market_price_watch_sources s ORDER BY s.product_name LIMIT 100').all()).results||[];
+   return json({sources:updated,checked_now:due.length,interval_hours:48,checked_at:new Date().toISOString(),automatic_mode:'on_admin_open'});
+  }
+
   if(route==='market-price-catalog'&&['GET','POST'].includes(method)){
    if(!['owner','secret_agent'].includes(u.role))return fail('كتالوج أسعار السوق متاح للرئيس التنفيذي والعميل السري فقط.',403);
    if(method==='GET'){
