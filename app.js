@@ -319,6 +319,29 @@ async function createSecretStaff(){
 }
 function secretAgentRequestSummary(x){
  try{const d=JSON.parse(x.details);if(d?.sfv_action==='prices'){const p=d.payload?.prices||{};return 'تعديل أسعار الباقات: الانطلاقة '+moneySAR(p.start)+'، التعزيز '+moneySAR(p.boost)+'، الاحترافية '+moneySAR(p.pro)+'. لن تتغير الأسعار إلا بعد موافقتك.'}if(d?.sfv_action==='mice'){const items=Array.isArray(d.payload?.items)?d.payload.items:[];return 'تحديث قائمة الماوسات ('+items.length+' منتج): '+items.map(m=>String(m.name||'منتج')+' — '+moneySAR(m.price)).join('، ')+'. لن تتغير القائمة إلا بعد موافقتك.'}}catch{}return x.details||'طلب مراجعة'}
+
+async function loadMarketPriceWatch(force=false){
+ if(me?.role!=='owner')return;
+ const panel=$('marketWatchPanel'),list=$('marketWatchList'),summary=$('marketWatchSummary');if(!panel||!list)return;
+ panel.classList.remove('hidden');
+ try{
+  const r=await api('market-watch'+(force?'?refresh=1':''));
+  const sources=r.sources||[];
+  summary.innerHTML='<div class="stat">روابط المراقبة<b>'+sources.length+'</b></div><div class="stat">تم رصدها الآن<b>'+Number(r.checked_now||0)+'</b></div><div class="stat">دورة التحديث<b>48 ساعة</b></div><div class="stat">آخر استجابة<b>'+esc(formatDate(r.checked_at))+'</b></div>';
+  const category={mice:'ماوسات',ram:'رامات',storage:'تخزين',cpu:'معالجات',gpu:'كروت شاشة'};
+  list.innerHTML=sources.map(x=>'<article class="task" style="margin:8px 0"><div class="section-title"><b>'+esc(x.product_name)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>المتجر: '+esc(x.store_label)+' · الفئة: '+esc(category[x.product_type]||x.product_type)+'</p><p>السعر المرصود: <b>'+(x.last_price===null?'غير متاح':moneySAR(x.last_price))+'</b> · الرصد السابق: '+(x.previous_price===null?'لا يوجد':moneySAR(x.previous_price))+'</p><small class="muted">آخر فحص: '+esc(formatDate(x.last_checked_at))+' · عدد السجلات: '+Number(x.history_count||0)+'</small>'+(x.last_error?'<p class="muted">'+esc(x.last_error)+'</p>':'')+'<p><a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">فتح صفحة المنتج</a></p></article>').join('')||'<p class="muted">لم تضف منتجات للمراقبة بعد.</p>';
+  const options=[...(window.marketWatchMice||[]),...(window.marketWatchCatalog||[])];
+  const sel=$('marketWatchProduct');if(sel){const old=sel.value;sel.innerHTML=options.map(x=>'<option value="'+esc(x.type+':'+x.id)+'">'+esc(x.name+' — '+moneySAR(x.price))+'</option>').join('');if(old&&[...sel.options].some(o=>o.value===old))sel.value=old}
+  $('marketWatchMessage').textContent='تم تحميل المرصد. فُحصت '+Number(r.checked_now||0)+' صفحة مستحقة؛ لا تتغير أسعار البيع تلقائياً.';
+ }catch(e){list.textContent='تعذر تحميل المرصد: '+e.message}
+}
+async function saveMarketWatchSource(){
+ if(me?.role!=='owner')return;
+ const [type,...ids]=($('marketWatchProduct').value||'').split(':'),product_id=ids.join(':'),store_label=$('marketWatchStore').value.trim(),source_url=$('marketWatchUrl').value.trim();
+ if(!product_id||!store_label||!source_url){$('marketWatchMessage').textContent='اختر المنتج وأدخل اسم المتجر والرابط.';return}
+ try{const r=await api('market-watch',{method:'POST',body:JSON.stringify({product_type:type,product_id,store_label,source_url})});$('marketWatchStore').value='';$('marketWatchUrl').value='';$('marketWatchMessage').textContent=r.message;await loadMarketPriceWatch()}catch(e){$('marketWatchMessage').textContent=e.message}
+}
+
 async function loadMarketPriceProposals(){
  if(!['owner','secret_agent'].includes(me?.role))return;
  const list=$('marketPriceProposalList');if(!list)return;
@@ -335,6 +358,7 @@ async function loadMarketPriceProposals(){
   if(me.role==='owner')fillSelect('marketSimulationProductSelect');
   if(me.role==='owner'){const sel=$('mcProduct');if(sel){const old=sel.value;sel.innerHTML=(c.items||[]).map(x=>'<option value="'+esc(x.product_type+':'+x.id)+'">'+esc(x.name+' — '+moneySAR(x.current_price))+'</option>').join('');if(old&&[...sel.options].some(o=>o.value===old))sel.value=old;}await loadMarketComparisons()}
   for(const id of ['marketObservedAt','marketSimulationObservedAt'])if($(id)&&!$(id).value)$(id).value=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
+  if(me.role==='owner'){window.marketWatchMice=(m.mice||[]).map(x=>({id:x.id,type:'mice',name:x.name,price:x.price}));window.marketWatchCatalog=(c.items||[]).map(x=>({id:x.id,type:x.product_type,name:x.name,price:x.current_price}));await loadMarketPriceWatch();}
   const proposals=r.proposals||[];
   list.innerHTML=proposals.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.product_name)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>الفئة: '+esc(({mice:'ماوسات',ram:'RAM',storage:'SSD/HDD',cpu:'معالجات',gpu:'كروت شاشة'})[x.product_type]||'ماوسات')+' · السعر الحالي: <b>'+moneySAR(x.old_price)+'</b> · سعر السوق المرصود: <b>'+moneySAR(x.market_price)+'</b> · أساس المقارنة: <b>'+moneySAR(Math.min(Number(x.old_price),Number(x.market_price)))+'</b> · الخصم المحدد: <b>'+moneySAR(x.discount_amount)+'</b> · السعر المقترح: <b>'+moneySAR(x.proposed_price)+'</b></p><p>المصدر: '+esc(x.source_name)+' · <a href="'+esc(x.source_url)+'" target="_blank" rel="noopener noreferrer">فتح المصدر</a></p><small>تاريخ الرصد: '+esc(x.observed_at)+' · أُرسل: '+esc(formatDate(x.created_at))+(x.submitted_by_name?' · بواسطة '+esc(x.submitted_by_name):'')+'</small>'+(x.simulation?'<p class="muted">محاكاة تجريبية محفوظة للمراجعة التقنية فقط؛ لا يمكن اعتمادها ولا تغيّر سعر أي منتج.</p>':(me.role==='owner'&&x.status==='بانتظار موافقة الرئيس التنفيذي'?'<div class="row"><button data-id="'+esc(x.id)+'" data-status="موافق عليه" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">موافقة وتحديث السعر</button><button class="secondary" data-id="'+esc(x.id)+'" data-status="مرفوض" onclick="reviewMarketPriceProposal(this.dataset.id,this.dataset.status)">رفض الاقتراح</button></div>':''))+(x.review_note?'<p class="muted">ملاحظة المراجعة: '+esc(x.review_note)+'</p>':'')+'</article>').join('')||'<p class="muted">لا توجد اقتراحات أسعار حتى الآن.</p>';
   return me.role==='owner'?proposals.filter(x=>x.status==='بانتظار موافقة الرئيس التنفيذي'&&!x.simulation).length:0;
