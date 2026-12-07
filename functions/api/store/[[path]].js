@@ -16,7 +16,7 @@ async function owner(request,env){const user=await sessionUser(request,env);retu
 export async function onRequest({request,env,params}){
  try{
   await ensureStore(env);
-  const method=request.method.toUpperCase(),parts=Array.isArray(params.path)?params.path:[],route=parts[0]||'',sub=parts[1]||'';
+  const method=request.method.toUpperCase(),parts=new URL(request.url).pathname.replace(/^\/api\/store\/?/,'').split('/').filter(Boolean),route=parts[0]||'',sub=parts[1]||'';
   if(method==='GET'&&route==='categories'){
    const admin=new URL(request.url).searchParams.get('admin')==='1';
    if(admin&&!await owner(request,env))return fail('هذه البيانات لرئيس التنفيذ فقط.',403);
