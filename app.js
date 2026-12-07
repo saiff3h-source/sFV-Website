@@ -625,3 +625,59 @@ async function executeAdminAssistantCommand(){
 async function logout(){try{await api('logout',{method:'POST'})}finally{location.reload()}}
 // زر الدخول يستدعي authenticate مباشرة من HTML لتجنب الاعتماد على توقيت DOMContentLoaded.
 init();
+
+
+/* Payroll UI handlers: keep these definitions available before any panel invokes them. */
+async function loadPayroll(){
+ if(!['owner','manager'].includes(me?.role))return;
+ const box=$('payrollPeople');if(box)box.textContent='جارٍ تحميل الرواتب والخصومات…';
+ try{
+  const r=await api('payroll');
+  const people=r.people||[],deductions=r.deductions||[],payments=r.payments||[];
+  for(const id of ['salaryUser','deductionUser','paymentUser']){
+   const el=$(id);if(!el)continue;
+   const previous=el.value;
+   el.innerHTML=people.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' — '+roleName(p.role)+'</option>').join('');
+   if(previous&&people.some(p=>p.id===previous))el.value=previous;
+  }
+  if(box)box.innerHTML=people.map(p=>{
+   const base=Number(p.monthly_salary)||0,ded=Number(p.month_deductions)||0;
+   return '<div class="task"><b>'+esc(p.name)+'</b><p>'+esc(roleName(p.role))+' · الراتب الأساسي: '+(me.role==='owner'?moneySAR(base):'غير معروض')+'</p><p>خصومات الشهر: '+moneySAR(ded)+(me.role==='owner'?' · الصافي قبل الصرف: '+moneySAR(Math.max(0,base-ded)):'')+'</p></div>';
+  }).join('')||'<p class="muted">لا توجد حسابات تابعة لعرضها.</p>';
+  const hist=$('payrollHistory');if(hist)hist.innerHTML=deductions.map(d=>'<div class="task"><b>'+esc(d.user_name)+'</b><p>'+moneySAR(d.amount)+' · '+esc(d.reason||'خصم')+'</p><small>'+esc(d.month)+' · '+formatDate(d.created_at)+'</small></div>').join('')||'<p class="muted">لا توجد خصومات مسجلة.</p>';
+  const pays=$('payrollPayments');if(pays)pays.innerHTML=payments.map(p=>'<div class="task"><b>'+esc(p.user_name)+'</b><p>'+moneySAR(p.amount)+' · '+esc(p.month)+'</p><small>'+formatDate(p.paid_at)+'</small></div>').join('')||'<p class="muted">لا توجد عمليات صرف مسجلة.</p>';
+ }catch(e){if(box)box.textContent='تعذر تحميل الرواتب: '+e.message;sfvReportFault('تحميل الرواتب',e.message,'payroll');}
+}
+async function loadMyPayslip(){
+ const el=$('myPayslipData');if(!el)return;
+ try{const r=await api('payroll/my');el.textContent='الشهر '+r.month+' · الأساسي '+moneySAR(r.salary)+' · الخصومات '+moneySAR(r.deductions)+' · المصروف '+moneySAR(r.paid)+' · المتبقي '+moneySAR(r.remaining);}
+ catch(e){el.textContent='تعذر تحميل كشف المستحقات: '+e.message;}
+}
+function toggleDeductionType(){
+ const percent=$('deductionType')?.value==='percentage';
+ $('deductionFixedWrap')?.classList.toggle('hidden',percent);
+ $('deductionPercentWrap')?.classList.toggle('hidden',!percent);
+}
+async function saveSalary(){
+ try{const user_id=$('salaryUser')?.value,monthly_salary=Number($('salaryAmount')?.value);
+ if(!user_id||!Number.isFinite(monthly_salary)||monthly_salary<0)throw Error('اختر الحساب وأدخل راتباً صحيحاً.');
+ await api('payroll/salary',{method:'POST',body:JSON.stringify({user_id,monthly_salary})});
+ alert('تم حفظ الراتب.');await loadPayroll();
+ }catch(e){alert(e.message);}
+}
+async function addDeduction(){
+ try{const user_id=$('deductionUser')?.value,deduction_type=$('deductionType')?.value||'fixed';
+ const payload={user_id,deduction_type,amount:Number($('deductionAmount')?.value),percentage:Number($('deductionPercentage')?.value),reason:$('deductionReason')?.value,basis:$('deductionBasis')?.value};
+ if(!user_id)throw Error('اختر الحساب.');
+ await api('payroll/deduction',{method:'POST',body:JSON.stringify(payload)});
+ alert('تم تسجيل الخصم.');$('deductionAmount').value='';$('deductionPercentage').value='';$('deductionReason').value='';$('deductionBasis').value='';await loadPayroll();
+ }catch(e){alert(e.message);}
+}
+async function recordSalaryPayment(){
+ try{const payload={user_id:$('paymentUser')?.value,month:$('paymentMonth')?.value,amount:Number($('paymentAmount')?.value),note:$('paymentNote')?.value};
+ if(!payload.user_id||!payload.month||!Number.isFinite(payload.amount)||payload.amount<=0)throw Error('أكمل الحساب والشهر والمبلغ.');
+ await api('payroll/payment',{method:'POST',body:JSON.stringify(payload)});
+ alert('تم تسجيل الصرف.');$('paymentAmount').value='';$('paymentNote').value='';await loadPayroll();
+ }catch(e){alert(e.message);}
+}
+
