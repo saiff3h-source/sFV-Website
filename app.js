@@ -717,3 +717,147 @@ async function recordSalaryPayment(){
  }catch(e){alert(e.message);}
 }
 
+
+
+/* Restored admin panel handlers that were referenced by the UI but missing. */
+let adminAssistantData=null;
+let adminAssistantReplyCount=0;
+
+async function refreshAdminAssistant(){
+ if(me?.role!=='owner')return;
+ const status=$('assistantStatus');
+ if(status)status.textContent='جارٍ تحديث ملخص الإدارة…';
+ try{
+  const [summary,finance,orders]=await Promise.all([api('owner-summary'),api('finance'),api('orders')]);
+  adminAssistantData={summary,finance,orders:orders.orders||[],loadedAt:new Date().toISOString()};
+  if(status)status.textContent='تم تحديث بيانات المساعد · '+formatDate(adminAssistantData.loadedAt);
+ }catch(e){
+  if(status)status.textContent='تعذر تحديث بيانات المساعد: '+e.message;
+  sfvReportFault('تحديث بيانات المساعد',e.message,'owner-summary / finance / orders');
+ }
+}
+
+async function loadAttendance(){
+ const box=$('attendanceList');if(box)box.textContent='جارٍ تحميل سجل الحضور…';
+ try{
+  const r=await api('attendance'),records=r.records||[],targets=r.targets||[],select=$('attendanceTarget');
+  if(select){
+   const previous=select.value;
+   select.innerHTML='<option value="">اختر الشخص التابع لك</option>'+targets.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(roleName(x.role))+'</option>').join('');
+   if(previous&&targets.some(x=>x.id===previous))select.value=previous;
+  }
+  $('attendanceCheckout')?.classList.toggle('hidden',!targets.length);
+  if(box)box.innerHTML=records.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.user_name||'الموظف')+'</b><span class="vs-badge">'+esc(x.kind)+'</span></div><p>'+esc(roleName(x.user_role))+' · '+esc(formatDate(x.created_at))+'</p>'+(x.notes?'<small>'+esc(x.notes)+'</small>':'')+'</article>').join('')||'<p class="muted">لا توجد حركات حضور مسجلة اليوم.</p>';
+ }catch(e){if(box)box.textContent='تعذر تحميل الحضور: '+e.message;sfvReportFault('تحميل الحضور',e.message,'attendance')}
+}
+async function recordAttendance(kind){
+ try{
+  const payload={kind};
+  if(kind!=='حضور'){
+   payload.user_id=$('attendanceTarget')?.value||'';
+   if(!payload.user_id)throw Error('اختر الشخص أولاً.');
+   if(kind==='انصراف'){
+    payload.time=$('attendanceTime')?.value||'';
+    if(!payload.time)throw Error('أدخل وقت الانصراف.');
+   }
+  }
+  await api('attendance',{method:'POST',body:JSON.stringify(payload)});
+  if($('attendanceTime'))$('attendanceTime').value='';
+  alert(kind==='حضور'?'تم تسجيل حضورك.':kind==='غياب'?'تم تسجيل الغياب.':'تم تسجيل الانصراف.');
+  await loadAttendance();
+ }catch(e){alert(e.message)}
+}
+async function loadLeaves(){
+ const box=$('leaveList');if(box)box.textContent='جارٍ تحميل طلبات الإجازات…';
+ try{
+  const r=await api('leaves'),requests=r.requests||[],canReview=['owner','deputy_ceo','manager'].includes(me?.role);
+  if(box)box.innerHTML=requests.map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.user_name||'طلب إجازة')+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>من '+esc(x.start_date)+' إلى '+esc(x.end_date)+'</p><p>'+esc(x.reason)+'</p><small>'+esc(formatDate(x.created_at))+'</small>'+(canReview&&x.status==='قيد المراجعة'&&x.user_id!==me?.id?'<div class="row" style="margin-top:8px"><button type="button" class="leave-review" data-id="'+esc(x.id)+'" data-status="مقبولة">قبول</button><button type="button" class="secondary leave-review" data-id="'+esc(x.id)+'" data-status="مرفوضة">رفض</button></div>':'')+'</article>').join('')||'<p class="muted">لا توجد طلبات إجازة.</p>';
+  box?.querySelectorAll('.leave-review').forEach(btn=>btn.addEventListener('click',()=>reviewLeave(btn.dataset.id,btn.dataset.status)));
+ }catch(e){if(box)box.textContent='تعذر تحميل الإجازات: '+e.message;sfvReportFault('تحميل الإجازات',e.message,'leaves')}
+}
+async function submitLeave(){
+ const start_date=$('leaveStart')?.value||'',end_date=$('leaveEnd')?.value||'',reason=$('leaveReason')?.value.trim()||'';
+ if(!start_date||!end_date||!reason)return alert('أكمل تاريخ البداية والنهاية وسبب الإجازة.');
+ try{
+  await api('leaves',{method:'POST',body:JSON.stringify({start_date,end_date,reason})});
+  $('leaveReason').value='';alert('تم إرسال طلب الإجازة للمراجعة.');await loadLeaves();
+ }catch(e){alert(e.message)}
+}
+async function reviewLeave(id,status){
+ if(!id||!['مقبولة','مرفوضة'].includes(status))return;
+ try{await api('leaves/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});await loadLeaves()}
+ catch(e){alert(e.message)}
+}
+
+async function loadFinance(){
+ if(me?.role!=='owner')return;
+ const box=$('financeList');if(box)box.textContent='جارٍ تحميل السجل المالي…';
+ try{
+  const r=await api('finance'),t=r.totals||{};
+  $('financeOpening').textContent=moneySAR(t.opening_balance||0);
+  $('financeIncome').textContent=moneySAR(t.income||0);
+  $('financeExpenses').textContent=moneySAR(t.expenses||0);
+  $('financeNet').textContent=moneySAR(t.current_balance||0);
+  if($('financeDate')&&!$('financeDate').value)$('financeDate').value=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Riyadh'});
+  if(box)box.innerHTML=(r.entries||[]).map(x=>'<article class="task"><div class="section-title"><b>'+esc(x.kind)+'</b><b>'+moneySAR(x.amount)+'</b></div><p>'+esc(x.description)+'</p><small>'+esc(x.entry_date)+' · '+esc(x.creator_name||'')+' · '+esc(formatDate(x.created_at))+'</small></article>').join('')||'<p class="muted">لا توجد قيود مالية مسجلة.</p>';
+ }catch(e){if(box)box.textContent='تعذر تحميل السجل المالي: '+e.message;sfvReportFault('تحميل المالية',e.message,'finance')}
+}
+async function addFinanceEntry(){
+ const payload={kind:$('financeKind')?.value,amount:Number($('financeAmount')?.value),entry_date:$('financeDate')?.value,description:$('financeDescription')?.value.trim()};
+ if(!payload.entry_date||!payload.description||!Number.isFinite(payload.amount)||payload.amount<=0)return alert('أكمل نوع القيد والمبلغ والتاريخ والوصف بشكل صحيح.');
+ try{await api('finance',{method:'POST',body:JSON.stringify(payload)});$('financeAmount').value='';$('financeDescription').value='';alert('تم حفظ القيد المالي.');await loadFinance()}
+ catch(e){alert(e.message)}
+}
+
+async function loadEmployeeFiles(){
+ const box=$('employeeFilesList');if(box)box.textContent='جارٍ تحميل سجلات المستندات…';
+ try{
+  const r=await api('employee-files'),people=r.people||[],select=$('fileUser');
+  $('fileCreate')?.classList.toggle('hidden',me?.role!=='owner');
+  if(select){const previous=select.value;select.innerHTML=people.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' — '+esc(roleName(x.role))+'</option>').join('');if(previous&&people.some(x=>x.id===previous))select.value=previous}
+  if(box)box.innerHTML=(r.files||[]).map(x=>'<article class="task"><b>'+esc(x.title)+'</b><p>'+esc(x.user_name||'')+'</p>'+(x.reference?'<p><a href="'+esc(x.reference)+'" target="_blank" rel="noopener noreferrer">فتح المرجع</a></p>':'')+(x.note?'<p>'+esc(x.note)+'</p>':'')+'<small>'+esc(formatDate(x.created_at))+'</small></article>').join('')||'<p class="muted">لا توجد سجلات مستندات.</p>';
+ }catch(e){if(box)box.textContent='تعذر تحميل سجلات المستندات: '+e.message;sfvReportFault('تحميل ملفات الموظفين',e.message,'employee-files')}
+}
+async function addEmployeeFile(){
+ const payload={user_id:$('fileUser')?.value,title:$('fileTitle')?.value.trim(),reference:$('fileReference')?.value.trim(),note:$('fileNote')?.value.trim()};
+ if(!payload.user_id||!payload.title)return alert('اختر الموظف واكتب عنوان المستند.');
+ try{await api('employee-files',{method:'POST',body:JSON.stringify(payload)});for(const id of ['fileTitle','fileReference','fileNote'])$(id).value='';alert('تم حفظ سجل المستند.');await loadEmployeeFiles()}
+ catch(e){alert(e.message)}
+}
+
+async function loadInvoices(){
+ if(me?.role!=='owner')return;
+ const box=$('invoiceList');if(box)box.textContent='جارٍ تحميل الفواتير…';
+ try{
+  const r=await api('invoices'),rows=r.invoices||[];
+  if(box)box.innerHTML=rows.map(x=>'<article class="task"><div class="section-title"><b>فاتورة '+esc(x.invoice_no)+'</b><span class="vs-badge">'+esc(x.status)+'</span></div><p>'+esc(x.customer_name)+' · '+esc(x.customer_phone||'—')+'</p><p>'+esc(x.description)+'</p><b>'+moneySAR(x.amount)+'</b><small style="display:block">'+esc(formatDate(x.created_at))+'</small>'+(x.status==='غير مدفوعة'?'<div class="row" style="margin-top:8px"><button type="button" class="invoice-status" data-id="'+esc(x.id)+'" data-status="مدفوعة">تسجيل مدفوعة</button><button type="button" class="secondary invoice-status" data-id="'+esc(x.id)+'" data-status="ملغاة">إلغاء</button></div>':'')+'</article>').join('')||'<p class="muted">لا توجد فواتير حتى الآن.</p>';
+  box?.querySelectorAll('.invoice-status').forEach(btn=>btn.addEventListener('click',()=>updateInvoiceStatus(btn.dataset.id,btn.dataset.status)));
+ }catch(e){if(box)box.textContent='تعذر تحميل الفواتير: '+e.message;sfvReportFault('تحميل الفواتير',e.message,'invoices')}
+}
+async function updateInvoiceStatus(id,status){
+ if(!id||!['مدفوعة','ملغاة','غير مدفوعة'].includes(status))return;
+ try{await api('invoices/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({status})});await loadInvoices()}
+ catch(e){alert(e.message)}
+}
+async function createInvoice(){
+ const payload={invoice_no:$('invoiceNo')?.value.trim(),customer_name:$('invoiceCustomer')?.value.trim(),customer_phone:$('invoicePhone')?.value.trim(),amount:Number($('invoiceAmount')?.value),description:$('invoiceDescription')?.value.trim()};
+ if(!payload.invoice_no||!payload.customer_name||!payload.description||!Number.isFinite(payload.amount)||payload.amount<=0)return alert('أكمل رقم الفاتورة واسم العميل والوصف والمبلغ.');
+ try{await api('invoices',{method:'POST',body:JSON.stringify(payload)});for(const id of ['invoiceNo','invoiceCustomer','invoicePhone','invoiceAmount','invoiceDescription'])$(id).value='';alert('تم إنشاء الفاتورة.');await loadInvoices()}
+ catch(e){alert(e.message)}
+}
+
+async function loadReports(){
+ const box=$('reportsList');if(box)box.textContent='جارٍ تحميل التقارير…';
+ try{
+  const r=await api('reports'),tasks=r.tasks||[],reviews=r.reviews||[];
+  if(box)box.innerHTML='<h3>إنجاز المهام</h3>'+(tasks.map(x=>'<article class="task"><b>'+esc(x.name)+'</b><p>'+esc(roleName(x.role))+' · إجمالي '+Number(x.total||0)+' · مكتملة '+Number(x.completed||0)+' · مفتوحة '+Number(x.open||0)+'</p></article>').join('')||'<p class="muted">لا توجد بيانات مهام.</p>')+'<h3>متوسط التقييمات</h3>'+(reviews.map(x=>'<article class="task"><b>'+esc(x.name)+'</b><p>المتوسط: '+(x.average===null?'لا يوجد':Number(x.average).toFixed(2)+' / 5')+' · عدد التقييمات: '+Number(x.count||0)+'</p></article>').join('')||'<p class="muted">لا توجد تقييمات.</p>');
+ }catch(e){if(box)box.textContent='تعذر تحميل التقارير: '+e.message;sfvReportFault('تحميل التقارير',e.message,'reports')}
+}
+async function loadAudit(){
+ if(me?.role!=='owner')return;
+ const box=$('auditList');if(box)box.textContent='جارٍ تحميل سجل الرقابة…';
+ try{
+  const r=await api('audit'),rows=r.records||[];
+  if(box)box.innerHTML=rows.map(x=>'<article class="task"><b>'+esc(x.user_name||'حساب غير متاح')+'</b><p>'+esc(x.message)+'</p><small>'+esc(formatDate(x.created_at))+' · '+esc(x.user_role||'')+'</small></article>').join('')||'<p class="muted">لا توجد عمليات مسجلة.</p>';
+ }catch(e){if(box)box.textContent='تعذر تحميل سجل الرقابة: '+e.message;sfvReportFault('تحميل سجل الرقابة',e.message,'audit')}
+}
