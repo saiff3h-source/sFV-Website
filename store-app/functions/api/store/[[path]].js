@@ -138,7 +138,7 @@ export async function onRequest({request,env,params}){
    const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=? AND active=1').bind(sub).first();if(!p)return fail('المنتج غير موجود.',404);
    const next=Number(p.stock_quantity)+delta;if(next<0)return fail('لا يمكن أن يصبح المخزون بالسالب.');
    await env.DB.batch([env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=?').bind(next,now,sub),env.DB.prepare('INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(id(),sub,delta>0?'توريد':'سحب',delta,next,reason,user.id,now)]);
-   await audit(env,user.id,'حركة مخزون: '+p.id+' ('+delta+')');return json({ok:true,stock_quantity:next});
+   await audit(env,stockUser.id,'حركة مخزون: '+p.id+' ('+delta+')');return json({ok:true,stock_quantity:next});
   }
   return fail('المسار غير موجود.',404);
  }catch(error){console.error('SFV store API error',error?.stack||error);return fail(String(error?.message||'تعذر تنفيذ العملية.').includes('UNIQUE constraint failed')?'القيمة مستخدمة مسبقاً؛ تحقق من رمز القسم أو SKU.':'حدث خطأ في المتجر أو قاعدة البيانات.',500)}
