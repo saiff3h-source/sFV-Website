@@ -50,7 +50,7 @@ export async function onRequest({request,env,params}){
    const items=[];let total=0;
    for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),quantity:q});total+=Number(p.price)*q;}
    const oid=id(),now=new Date().toISOString(),orderNo='SFV-'+now.slice(2,10).replace(/-/g,'')+'-'+oid.slice(0,6).toUpperCase();
-   await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
+   await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
    return json({ok:true,order_no:orderNo,total,status:'جديد'});
   }
   if(method==='GET'&&route==='orders'){
