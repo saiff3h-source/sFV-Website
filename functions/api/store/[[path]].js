@@ -12,6 +12,23 @@ async function ensureStore(env){
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_stock_product_created ON store_stock_movements(product_id,created_at)").run();
  const defaults=[['shoes','الأحذية','shoes','أحذية رياضية ويومية وموديلات متنوعة',1],['electronics','الإلكترونيات','electronics','أجهزة وملحقات تقنية',2],['clothing','الملابس','clothing','ملابس رجالية ونسائية ورياضية',3],['accessories','الإكسسوارات','accessories','ساعات وحقائب ونظارات وإضافات',4]];
  for(const [idv,name,slug,description,sort] of defaults)await env.DB.prepare("INSERT OR IGNORE INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(idv,name,slug,description,sort,new Date().toISOString(),new Date().toISOString()).run();
+ const samples=[
+ ['demo-shoe-01','حذاء رياضي تجريبي','Nike','NK-DEMO-01','DEMO-SHOE-01','shoes'],
+ ['demo-shoe-02','حذاء رياضي تجريبي','Adidas','AD-DEMO-02','DEMO-SHOE-02','shoes'],
+ ['demo-shoe-03','حذاء يومي تجريبي','Puma','PM-DEMO-03','DEMO-SHOE-03','shoes'],
+ ['demo-elec-01','سماعة لاسلكية تجريبية','Samsung','SM-DEMO-01','DEMO-ELEC-01','electronics'],
+ ['demo-elec-02','هاتف ذكي تجريبي','Apple','AP-DEMO-02','DEMO-ELEC-02','electronics'],
+ ['demo-elec-03','ساعة ذكية تجريبية','Xiaomi','XM-DEMO-03','DEMO-ELEC-03','electronics'],
+ ['demo-cloth-01','قميص تجريبي','Nike','NK-CLOTH-01','DEMO-CLOTH-01','clothing'],
+ ['demo-cloth-02','سترة رياضية تجريبية','Adidas','AD-CLOTH-02','DEMO-CLOTH-02','clothing'],
+ ['demo-cloth-03','بنطال يومي تجريبي','Puma','PM-CLOTH-03','DEMO-CLOTH-03','clothing'],
+ ['demo-acc-01','ساعة يد تجريبية','Casio','CA-ACC-01','DEMO-ACC-01','accessories'],
+ ['demo-acc-02','حقيبة تجريبية','Nike','NK-ACC-02','DEMO-ACC-02','accessories'],
+ ['demo-acc-03','نظارة شمسية تجريبية','Ray-Ban','RB-ACC-03','DEMO-ACC-03','accessories']
+ ];
+ for(const [pid,pname,brand,model,sku,slug] of samples){
+  await env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,stock_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,0,1,?,?)").bind(pid,slug,pname,brand,model,sku,'بيانات عرض تجريبية فقط. أدخل السعر والمواصفات والمخزون الفعلي من لوحة الإدارة قبل البيع.',new Date().toISOString(),new Date().toISOString()).run();
+ }
 }
 async function owner(request,env){const user=await sessionUser(request,env);return user?.role==='owner'?user:null}
 export async function onRequest({request,env,params}){
