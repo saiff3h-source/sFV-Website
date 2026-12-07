@@ -40,15 +40,19 @@ export async function onRequest({request,env,params}){
    const b=await readBody(request),status=clean(b.status,20);
    if(!['مقبول','ملغي','مكتمل'].includes(status))return fail('حالة الطلب غير صحيحة.');
    const order=await env.DB.prepare('SELECT * FROM store_orders WHERE id=?').bind(sub).first();if(!order)return fail('الطلب غير موجود.',404);
-   if(order.status!=='جديد')return fail('تمت معالجة الطلب مسبقاً.',409);
-   const items=JSON.parse(order.items_json||'[]'),now=new Date().toISOString();
-   if(status==='مقبول'||status==='مكتمل'){
+   const current=order.status;if(current==='مكتمل'||current==='ملغي'||current===status)return fail('لا يمكن تغيير حالة الطلب الحالية.',409);
+   if(current!=='جديد'&&current!=='مقبول')return fail('انتقال حالة الطلب غير مسموح.',409);
+   if(status==='مكتمل'&&current!=='مقبول')return fail('يجب قبول الطلب وخصم المخزون أولاً.',409);
+   const items=JSON.parse(order.items_json||'[]'),now=new Date().toISOString(),ops=[];
+   if(status==='مقبول'&&current==='جديد'){
     for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=? AND active=1').bind(item.id).first();if(!p||Number(p.stock_quantity)<Number(item.quantity))return fail('المخزون غير كافٍ للمنتج: '+item.name,409);}
-    const ops=[];
     for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=?').bind(item.id).first();const after=Number(p.stock_quantity)-Number(item.quantity);ops.push(env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=? AND stock_quantity>=?').bind(after,now,item.id,item.quantity));ops.push(env.DB.prepare("INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id(),item.id,'صرف لطلب',-item.quantity,after,'طلب '+order.order_no,user.id,now));}
-    const result=await env.DB.batch(ops);for(let i=0;i<result.length;i+=2){if(!(result[i]?.meta?.changes>0))return fail('تغير المخزون أثناء اعتماد الطلب؛ أعد المحاولة.',409);}
    }
-   await env.DB.prepare("UPDATE store_orders SET status=?,updated_at=? WHERE id=? AND status='جديد'").bind(status,now,sub).run();
+   if(status==='ملغي'&&current==='مقبول'){
+    for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=?').bind(item.id).first();if(!p)return fail('تعذر العثور على منتج لإرجاعه للمخزون.',409);const after=Number(p.stock_quantity)+Number(item.quantity);ops.push(env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=?').bind(after,now,item.id));ops.push(env.DB.prepare("INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id(),item.id,'إرجاع من طلب ملغي',item.quantity,after,'إلغاء الطلب '+order.order_no,user.id,now));}
+   }
+   if(ops.length){const result=await env.DB.batch(ops);for(let i=0;i<result.length;i+=2){if(!(result[i]?.meta?.changes>0))return fail('تغير المخزون أثناء العملية؛ أعد المحاولة.',409);}}
+   await env.DB.prepare('UPDATE store_orders SET status=?,updated_at=? WHERE id=?').bind(status,now,sub).run();
    if(status==='مكتمل')await env.DB.prepare("INSERT INTO finance_entries(id,kind,amount,description,entry_date,created_by,created_at) VALUES(?,'إيراد',?,?,?,?,?)").bind(id(),Number(order.total),'مبيعات متجر '+order.order_no,now.slice(0,10),user.id,now).run();
    await log(env,user.id,'تحديث طلب متجر '+order.order_no+' إلى '+status);return json({ok:true});
   }
