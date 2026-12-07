@@ -93,7 +93,7 @@ export async function onRequest({request,env,params}){
   }
   if(!['POST','PUT','DELETE'].includes(method))return fail('المسار غير موجود.',404);
   if(request.headers.get('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('مصدر الطلب غير مسموح.',403);
-  const user=await owner(request,env);if(!user)return fail('هذه العملية لرئيس التنفيذ فقط.',403);
+  const user=await owner(request,env);const stockRoute=route==='stock'&&!!sub&&method==='POST';if(!user&&!stockRoute)return fail('هذه العملية تتطلب كلمة مرور الإدارة.',403);
   const b=await readBody(request),now=new Date().toISOString();
   if(route==='categories'&&method==='POST'){
    const name=clean(b.name,70),slug=clean(b.slug,70).toLowerCase().replace(/[^a-z0-9-]/g,'-');
