@@ -1,0 +1,145 @@
+import {json,fail,id} from '../../_lib/core.js';
+
+const readBody=async request=>{try{const raw=await request.text();if(raw.length>20000)return {};return JSON.parse(raw)}catch{return {}}};
+const clean=(v,max=120)=>String(v??'').trim().slice(0,max);
+const money=v=>Number.isFinite(Number(v))&&Number(v)>=0&&Number(v)<=1000000&&Math.round(Number(v)*100)===Number(v)*100;
+async function ensureStore(env){
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_products(id TEXT PRIMARY KEY,category_id TEXT NOT NULL REFERENCES store_categories(id),name TEXT NOT NULL,brand TEXT NOT NULL DEFAULT '',model_number TEXT NOT NULL,sku TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',price REAL NOT NULL CHECK(price>=0),compare_at_price REAL,image_url TEXT,attributes_json TEXT NOT NULL DEFAULT '{}',stock_quantity INTEGER NOT NULL DEFAULT 0 CHECK(stock_quantity>=0),active INTEGER NOT NULL DEFAULT 1,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_orders(id TEXT PRIMARY KEY,order_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,customer_email TEXT,items_json TEXT NOT NULL,total REAL NOT NULL,status TEXT NOT NULL DEFAULT 'جديد',notes TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+ const orderCols=await env.DB.prepare("PRAGMA table_info(store_orders)").all();
+ const colNames=new Set((orderCols.results||[]).map(x=>x.name));
+ if(!colNames.has('delivery_address'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN delivery_address TEXT NOT NULL DEFAULT ''").run();
+ if(!colNames.has('payment_method'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'الدفع عند الاستلام'").run();
+ if(!colNames.has('payment_status'))await env.DB.prepare("ALTER TABLE store_orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'غير محصل'").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_finance_entries(id TEXT PRIMARY KEY,kind TEXT NOT NULL,amount REAL NOT NULL,description TEXT NOT NULL,entry_date TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_audit_log(id TEXT PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_stock_movements(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES store_products(id),movement_type TEXT NOT NULL,quantity_change INTEGER NOT NULL,quantity_after INTEGER NOT NULL,reason TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+ await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_products_category_active ON store_products(category_id,active,name)").run();
+ await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_stock_product_created ON store_stock_movements(product_id,created_at)").run();
+ const defaults=[['shoes','الأحذية','shoes','أحذية رياضية ويومية وموديلات متنوعة',1],['electronics','الإلكترونيات','electronics','أجهزة وملحقات تقنية',2],['clothing','الملابس','clothing','ملابس رجالية ونسائية ورياضية',3],['accessories','الإكسسوارات','accessories','ساعات وحقائب ونظارات وإضافات',4]];
+ for(const [idv,name,slug,description,sort] of defaults)await env.DB.prepare("INSERT OR IGNORE INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(idv,name,slug,description,sort,new Date().toISOString(),new Date().toISOString()).run();
+ // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
+ await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
+}
+async function passOk(request,env,header,secret){const supplied=request.headers.get(header)||'',expected=env[secret]||'';if(!supplied||!expected)return false;const enc=new TextEncoder(),a=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(supplied))),b=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(expected)));let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];return diff===0}
+async function owner(request,env){return await passOk(request,env,'X-SFV-ADMIN-PASSWORD','STORE_ADMIN_PASSWORD')?{id:'admin'}:null}
+async function inventoryUser(request,env){return await passOk(request,env,'X-SFV-INVENTORY-PASSWORD','STORE_INVENTORY_PASSWORD')?{id:'inventory'}:null}
+async function audit(env,actor,message){await env.DB.prepare('INSERT INTO store_audit_log(id,actor,action,created_at) VALUES(?,?,?,?)').bind(id(),actor,message,new Date().toISOString()).run()}
+export async function onRequest({request,env,params}){
+ try{
+  await ensureStore(env);
+  const method=request.method.toUpperCase(),parts=new URL(request.url).pathname.replace(/^\/api\/store\/?/,'').split('/').filter(Boolean),route=parts[0]||'',sub=parts[1]||'';
+  if(method==='POST'&&route==='orders'){
+   const b=await readBody(request),name=clean(b.name,70),phone=clean(b.phone,25),email=clean(b.email,120),address=clean(b.delivery_address,500),notes=clean(b.notes,500);
+   if(!name||phone.replace(/[^0-9+]/g,'').length<8)return fail('أدخل الاسم ورقم التواصل الصحيح.');
+   if(address.length<10)return fail('أدخل عنوان التوصيل بالتفصيل.');
+   if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('البريد الإلكتروني غير صحيح.');
+   if(!Array.isArray(b.items)||!b.items.length||b.items.length>20)return fail('السلة فارغة أو غير صحيحة.');
+   const merged=new Map();for(const x of b.items){const q=Number(x.quantity);if(typeof x.id!=='string'||!Number.isInteger(q)||q<1||q>10)return fail('تحقق من المنتجات والكميات.');merged.set(x.id,(merged.get(x.id)||0)+q);}
+   const items=[];let total=0;
+   for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),quantity:q});total+=Number(p.price)*q;}
+   const oid=id(),now=new Date().toISOString(),orderNo='SFV-'+now.slice(2,10).replace(/-/g,'')+'-'+oid.slice(0,6).toUpperCase();
+   await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
+   return json({ok:true,order_no:orderNo,total,status:'جديد'});
+  }
+  if(method==='GET'&&route==='orders'){
+   const user=await owner(request,env);if(!user)return fail('عرض الطلبات متاح لرئيس التنفيذ فقط.',403);
+   const rows=await env.DB.prepare('SELECT * FROM store_orders ORDER BY created_at DESC LIMIT 300').all();
+   return json({orders:(rows.results||[]).map(x=>({...x,items:(()=>{try{return JSON.parse(x.items_json)}catch{return []}})()}))});
+  }
+  if(method==='PATCH'&&route==='orders'&&sub){
+   const user=await owner(request,env);if(!user)return fail('تحديث الطلبات متاح لرئيس التنفيذ فقط.',403);
+   const b=await readBody(request),status=clean(b.status,20);
+   if(!['مقبول','ملغي','مكتمل'].includes(status))return fail('حالة الطلب غير صحيحة.');
+   const order=await env.DB.prepare('SELECT * FROM store_orders WHERE id=?').bind(sub).first();if(!order)return fail('الطلب غير موجود.',404);
+   const current=order.status;if(current==='مكتمل'||current==='ملغي'||current===status)return fail('لا يمكن تغيير حالة الطلب الحالية.',409);
+   if(current!=='جديد'&&current!=='مقبول')return fail('انتقال حالة الطلب غير مسموح.',409);
+   if(status==='مكتمل'&&current!=='مقبول')return fail('يجب قبول الطلب وخصم المخزون أولاً.',409);
+   const items=JSON.parse(order.items_json||'[]'),now=new Date().toISOString(),ops=[];
+   if(status==='مقبول'&&current==='جديد'){
+    for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=? AND active=1').bind(item.id).first();if(!p||Number(p.stock_quantity)<Number(item.quantity))return fail('المخزون غير كافٍ للمنتج: '+item.name,409);}
+    for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=?').bind(item.id).first();const after=Number(p.stock_quantity)-Number(item.quantity);ops.push(env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=? AND stock_quantity>=?').bind(after,now,item.id,item.quantity));ops.push(env.DB.prepare("INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id(),item.id,'صرف لطلب',-item.quantity,after,'طلب '+order.order_no,user.id,now));}
+   }
+   if(status==='ملغي'&&current==='مقبول'){
+    for(const item of items){const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=?').bind(item.id).first();if(!p)return fail('تعذر العثور على منتج لإرجاعه للمخزون.',409);const after=Number(p.stock_quantity)+Number(item.quantity);ops.push(env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=?').bind(after,now,item.id));ops.push(env.DB.prepare("INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id(),item.id,'إرجاع من طلب ملغي',item.quantity,after,'إلغاء الطلب '+order.order_no,user.id,now));}
+   }
+   if(ops.length){const result=await env.DB.batch(ops);for(let i=0;i<result.length;i+=2){if(!(result[i]?.meta?.changes>0))return fail('تغير المخزون أثناء العملية؛ أعد المحاولة.',409);}}
+   await env.DB.prepare('UPDATE store_orders SET status=?,updated_at=? WHERE id=?').bind(status,now,sub).run();
+   if(status==='مكتمل'){
+    await env.DB.prepare("UPDATE store_orders SET payment_status='محصل' WHERE id=?").bind(sub).run();
+    await env.DB.prepare("INSERT INTO store_finance_entries(id,kind,amount,description,entry_date,created_at) VALUES(?,'إيراد',?,?,?,?)").bind(id(),Number(order.total),'مبيعات متجر '+order.order_no+' - الدفع عند الاستلام',now.slice(0,10),now).run();
+   }
+   await audit(env,user.id,'تحديث طلب متجر '+order.order_no+' إلى '+status);return json({ok:true});
+  }
+  if(method==='GET'&&route==='categories'){
+   const admin=new URL(request.url).searchParams.get('admin')==='1';
+   if(admin&&!await owner(request,env))return fail('هذه البيانات لرئيس التنفيذ فقط.',403);
+   const rows=await env.DB.prepare('SELECT c.*, (SELECT COUNT(*) FROM store_products p WHERE p.category_id=c.id AND p.active=1) product_count FROM store_categories c '+(admin?'':'WHERE c.active=1')+' ORDER BY c.sort_order,c.name').all();
+   return json({categories:rows.results||[]});
+  }
+  if(method==='GET'&&route==='products'){
+   const admin=new URL(request.url).searchParams.get('admin')==='1';
+   if(admin&&!await owner(request,env))return fail('هذه البيانات لرئيس التنفيذ فقط.',403);
+   const category=new URL(request.url).searchParams.get('category')||'';
+   const rows=await env.DB.prepare('SELECT p.*,c.name category_name,c.slug category_slug FROM store_products p JOIN store_categories c ON c.id=p.category_id WHERE '+(admin?'1=1':'p.active=1 AND c.active=1')+(category?' AND (p.category_id=? OR c.slug=?)':'')+' ORDER BY c.sort_order,p.name LIMIT 500').bind(...(category?[category,category]:[])).all();
+   return json({products:(rows.results||[]).map(p=>{const {stock_quantity,...visible}=p;return {...visible,availability:Number(stock_quantity)>0?'متوفر':'غير متوفر',in_stock:Number(stock_quantity)>0,attributes:(()=>{try{return JSON.parse(p.attributes_json)}catch{return {}}})()}})});
+  }
+  if(method==='GET'&&route==='inventory'){
+   if(!await inventoryUser(request,env))return fail('أدخل كلمة مرور المخزون الصحيحة.',403);
+   const rows=await env.DB.prepare('SELECT p.id,p.name,p.brand,p.model_number,p.sku,p.price,p.stock_quantity,p.active,c.name category_name FROM store_products p JOIN store_categories c ON c.id=p.category_id ORDER BY c.name,p.name').all();
+   const summary=await env.DB.prepare('SELECT COUNT(*) products,COALESCE(SUM(stock_quantity),0) units,COALESCE(SUM(stock_quantity*price),0) retail_value FROM store_products WHERE active=1').first();
+   return json({items:rows.results||[],summary});
+  }
+  if(!['POST','PUT','DELETE'].includes(method))return fail('المسار غير موجود.',404);
+  if(request.headers.get('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('مصدر الطلب غير مسموح.',403);
+  const user=await owner(request,env);const stockRoute=route==='stock'&&!!sub&&method==='POST';if(!user&&!stockRoute)return fail('هذه العملية تتطلب كلمة مرور الإدارة.',403);
+  const b=await readBody(request),now=new Date().toISOString();
+  if(route==='categories'&&method==='POST'){
+   const name=clean(b.name,70),slug=clean(b.slug,70).toLowerCase().replace(/[^a-z0-9-]/g,'-');
+   if(!name||!slug)return fail('أدخل اسم القسم ورمزه الإنجليزي.');
+   const cid=id();await env.DB.prepare('INSERT INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)').bind(cid,name,slug,clean(b.description,240),Math.max(0,Math.min(99,Number(b.sort_order)||0)),now,now).run();
+   await audit(env,user.id,'إضافة قسم متجر: '+name);return json({ok:true,id:cid});
+  }
+  if(route==='categories'&&sub&&method==='PUT'){
+   const name=clean(b.name,70);if(!name)return fail('اسم القسم مطلوب.');
+   await env.DB.prepare('UPDATE store_categories SET name=?,description=?,sort_order=?,active=?,updated_at=? WHERE id=?').bind(name,clean(b.description,240),Math.max(0,Math.min(99,Number(b.sort_order)||0)),b.active===false?0:1,now,sub).run();
+   await audit(env,user.id,'تعديل قسم متجر: '+name);return json({ok:true});
+  }
+  if(route==='categories'&&sub&&method==='DELETE'){
+   const count=await env.DB.prepare('SELECT COUNT(*) n FROM store_products WHERE category_id=? AND active=1').bind(sub).first();
+   if(Number(count?.n)>0)return fail('لا يمكن حذف قسم يحتوي على منتجات نشطة. انقل المنتجات أو أرشفها أولاً.');
+   await env.DB.prepare('UPDATE store_categories SET active=0,updated_at=? WHERE id=?').bind(now,sub).run();
+   await audit(env,user.id,'أرشفة قسم متجر '+sub);return json({ok:true});
+  }
+  if(route==='products'&&method==='POST'){
+   const category=clean(b.category_id,100),name=clean(b.name,120),brand=clean(b.brand,80),model=clean(b.model_number,80),sku=clean(b.sku,60),price=Number(b.price),stock=Number(b.stock_quantity||0),image=clean(b.image_url,500),compare=b.compare_at_price===''||b.compare_at_price==null?null:Number(b.compare_at_price);
+   const cat=await env.DB.prepare('SELECT id FROM store_categories WHERE id=? AND active=1').bind(category).first();
+   if(!cat||!name||!model||!sku||!money(price)||!Number.isInteger(stock)||stock<0||stock>1000000||!/^https:\/\//i.test(image)&&image)return fail('تحقق من القسم والاسم ورقم الموديل وSKU والسعر والكمية ورابط الصورة HTTPS.');
+   if(compare!==null&&!money(compare))return fail('سعر المقارنة غير صحيح.');
+   const pid=id();await env.DB.prepare('INSERT INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1,?,?)').bind(pid,category,name,brand,model,sku,clean(b.description,1200),price,compare,image||null,JSON.stringify(b.attributes&&typeof b.attributes==='object'?b.attributes:{}),stock,now,now).run();
+
+   await audit(env,user.id,'إضافة منتج للمتجر: '+name+' / '+model);return json({ok:true,id:pid});
+  }
+  if(route==='products'&&sub&&method==='PUT'){
+   const category=clean(b.category_id,100),name=clean(b.name,120),model=clean(b.model_number,80),sku=clean(b.sku,60),price=Number(b.price),stock=Number(b.stock_quantity),image=clean(b.image_url,500),compare=b.compare_at_price===''||b.compare_at_price==null?null:Number(b.compare_at_price);
+   if(!name||!model||!sku||!money(price)||!Number.isInteger(stock)||stock<0||stock>1000000)return fail('تحقق من اسم المنتج والموديل ورقم SKU والسعر والكمية.');
+   if(compare!==null&&!money(compare))return fail('سعر المقارنة غير صحيح.');
+   const old=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=?').bind(sub).first();if(!old)return fail('المنتج غير موجود.',404);
+   const statements=[env.DB.prepare('UPDATE store_products SET category_id=?,name=?,brand=?,model_number=?,sku=?,description=?,price=?,compare_at_price=?,image_url=?,attributes_json=?,active=?,updated_at=? WHERE id=?').bind(category,name,clean(b.brand,80),model,sku,clean(b.description,1200),price,compare,image||null,JSON.stringify(b.attributes&&typeof b.attributes==='object'?b.attributes:{}),b.active===false?0:1,now,sub)];
+   await env.DB.batch(statements);await audit(env,user.id,'تعديل منتج المتجر: '+name);return json({ok:true});
+  }
+  if(route==='products'&&sub&&method==='DELETE'){
+   await env.DB.prepare('UPDATE store_products SET active=0,updated_at=? WHERE id=?').bind(now,sub).run();await audit(env,user.id,'أرشفة منتج المتجر '+sub);return json({ok:true});
+  }
+  if(route==='stock'&&sub&&method==='POST'){
+   const stockUser=await inventoryUser(request,env);if(!stockUser)return fail('هذه العملية تتطلب كلمة مرور المخزون.',403);
+   const delta=Number(b.quantity_change),reason=clean(b.reason,240);if(!Number.isInteger(delta)||delta===0||Math.abs(delta)>100000||!reason)return fail('أدخل تغيير كمية صحيحاً وسبب الحركة.');
+   const p=await env.DB.prepare('SELECT stock_quantity FROM store_products WHERE id=? AND active=1').bind(sub).first();if(!p)return fail('المنتج غير موجود.',404);
+   const next=Number(p.stock_quantity)+delta;if(next<0)return fail('لا يمكن أن يصبح المخزون بالسالب.');
+   await env.DB.batch([env.DB.prepare('UPDATE store_products SET stock_quantity=?,updated_at=? WHERE id=?').bind(next,now,sub),env.DB.prepare('INSERT INTO store_stock_movements(id,product_id,movement_type,quantity_change,quantity_after,reason,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)').bind(id(),sub,delta>0?'توريد':'سحب',delta,next,reason,user.id,now)]);
+   await audit(env,stockUser.id,'حركة مخزون: '+p.id+' ('+delta+')');return json({ok:true,stock_quantity:next});
+  }
+  return fail('المسار غير موجود.',404);
+ }catch(error){console.error('SFV store API error',error?.stack||error);return fail(String(error?.message||'تعذر تنفيذ العملية.').includes('UNIQUE constraint failed')?'القيمة مستخدمة مسبقاً؛ تحقق من رمز القسم أو SKU.':'حدث خطأ في المتجر أو قاعدة البيانات.',500)}
+}
