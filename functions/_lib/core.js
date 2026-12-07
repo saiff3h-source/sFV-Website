@@ -8,8 +8,7 @@ export async function sessionUser(request,env){const token=request.headers.get('
 export function cookie(value,maxAge){return `sfv_session=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`}
 export async function log(env,userId,message){
  const now=new Date().toISOString();
- await env.DB.prepare('INSERT INTO activity(user_id,message,created_at) VALUES(?,?,?)').bind(userId,message,now).run();
- const actor=await env.DB.prepare('SELECT role,department_id FROM users WHERE id=?').bind(userId).first();
+ const [,actor]=await Promise.all([env.DB.prepare('INSERT INTO activity(user_id,message,created_at) VALUES(?,?,?)').bind(userId,message,now).run(),env.DB.prepare('SELECT role,department_id FROM users WHERE id=?').bind(userId).first()]);
  if(actor?.role==='assistant_manager'&&actor.department_id){
   const managers=await env.DB.prepare("SELECT id FROM users WHERE role='manager' AND active=1 AND department_id=?").bind(actor.department_id).all();
   if(managers.results.length) await env.DB.batch(managers.results.map(m=>env.DB.prepare('INSERT INTO notifications(id,recipient_id,actor_id,message,created_at,read_at) VALUES(?,?,?,?,?,NULL)').bind(crypto.randomUUID(),m.id,userId,message,now)));
