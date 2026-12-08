@@ -642,16 +642,29 @@ let adminAssistantHistory=[];
 async function askAdminAssistant(question){
  if(me?.role!=='owner')return;
  const q=String(question||'').trim();if(!q)return;
- const answer=$('assistantAnswer'),status=$('assistantStatus');
- askAdminAssistantLocal(q);
- if(status)status.textContent='أحلل سؤالك وأربطه ببيانات SFV وسياق حديثنا…';
+ const answer=$('assistantAnswer'),status=$('assistantStatus'),askButton=$('assistantAskButton');
+ if(askButton)askButton.disabled=true;
+ if(answer)answer.textContent='جارٍ تحليل السؤال وربطه ببيانات الشركة…';
+ if(status)status.textContent='جارٍ الاتصال بالمساعد الذكي…';
  try{
   const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q,history:adminAssistantHistory.slice(-8)})});
-  if(result.reply){answer.textContent=result.reply;adminAssistantHistory.push({role:'user',content:q},{role:'assistant',content:result.reply});adminAssistantHistory=adminAssistantHistory.slice(-8)}
-  if(status)status.textContent='مساعد SF V الذكي · '+(result.model||'Workers AI')+' · يتذكر سياق هذه الجلسة';
+  if(!result?.reply)throw Error('وصل رد غير مكتمل من خدمة الذكاء الاصطناعي.');
+  if(answer)answer.textContent=result.reply;
+  adminAssistantHistory.push({role:'user',content:q},{role:'assistant',content:result.reply});
+  adminAssistantHistory=adminAssistantHistory.slice(-8);
+  if(status)status.textContent='متصل · '+(result.model||'Cloudflare Workers AI')+' · سياق المحادثة محفوظ لهذه الجلسة فقط.';
  }catch(e){
-  if(status)status.textContent='تعذر الاتصال بالذكاء الاصطناعي؛ ظهرت إجابة أساسية فقط. '+(e.message||'');
+  askAdminAssistantLocal(q);
+  if(status)status.textContent='تعذر اتصال الذكاء الاصطناعي؛ عُرضت إجابة احتياطية من البيانات المحمّلة. '+(e.message||'');
+ }finally{
+  if(askButton)askButton.disabled=false;
  }
+}
+function clearAdminAssistantConversation(){
+ if(me?.role!=='owner')return;
+ adminAssistantHistory=[];
+ if($('assistantAnswer'))$('assistantAnswer').textContent='تم مسح سياق المحادثة لهذه الجلسة. يمكنك بدء سؤال جديد.';
+ if($('assistantStatus'))$('assistantStatus').textContent='سياق المحادثة فارغ؛ بيانات الشركة لا تتأثر.';
 }
 
 function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
