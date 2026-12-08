@@ -693,7 +693,7 @@ export async function onRequest({request,env}) {
     env.DB.prepare('SELECT status,COUNT(*) n,COALESCE(SUM(amount),0) amount FROM invoices GROUP BY status').all().catch(e=>{console.error('SFV assistant context query failed:',String(e?.message||e).slice(0,160));return {results:[]};}),
     env.DB.prepare('SELECT id,name,tag,price,market_price,active FROM store_mice ORDER BY active DESC,name LIMIT 40').all().catch(e=>{console.error('SFV assistant context query failed:',String(e?.message||e).slice(0,160));return {results:[]};}),
     env.DB.prepare('SELECT package_id,package_name,price FROM package_prices ORDER BY package_id').all().catch(e=>{console.error('SFV assistant context query failed:',String(e?.message||e).slice(0,160));return {results:[]};}),
-    env.DB.prepare('SELECT status,COUNT(*) n FROM market_price_proposals GROUP BY status').all()
+    env.DB.prepare('SELECT status,COUNT(*) n FROM market_price_proposals GROUP BY status').all().catch(e=>{console.error('SFV assistant context query failed:',String(e?.message||e).slice(0,160));return {results:[]};})
    ]);
    const recentOrders=(recentOrderRows?.results||[]).map(o=>{
     let parsed=[];try{parsed=JSON.parse(o.items_json||'[]')}catch{}
