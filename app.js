@@ -1,4 +1,13 @@
 const $=id=>document.getElementById(id);
+const SFV_ROLE_AREAS={
+ owner:['home','staff','tasks','departments','rooms','orders','prices','miceAdmin','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant','ownerGuidance','ownerDashboard','staffMonitor','businessAnalytics','secretAgent','secretStaff','marketPrices','secretRoom','ownerData','customerSuggestions','customerEngagement','customerFeatureRequests'],
+ deputy_ceo:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports','assistant','customerSuggestions','customerEngagement','customerFeatureRequests'],
+ manager:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports'],
+ deputy_manager:['home','staff','tasks','rooms','attendance','leaves','files'],
+ assistant_manager:['home','tasks','rooms','attendance','leaves','files'],
+ employee:['home','tasks','rooms','attendance','leaves','files'],
+ secret_agent:['home','prices','miceAdmin','assistant','secretAgent','secretStaff','marketPrices','secretRoom']
+};
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
 let me=null, data={}, staffAreaPermissionData=null, adminAssistantData=null, adminAssistantReplyCount=0, miceAdminItems=[];
@@ -73,16 +82,6 @@ async function updateStaffWhatsApp(id){if(me?.role!=='owner')return;const phone=
 let notificationTimer=null;
 async function loadNotifications(){if(me?.role!=='manager')return;try{const r=await api('notifications');const box=$('managerNotifications');if(!box)return;box.classList.remove('hidden');$('notificationCount').textContent=String(r.unread_count||0);$('notificationList').innerHTML=(r.notifications||[]).map(n=>'<div class="task"><b>'+esc(n.actor_name||'مساعد المدير')+'</b><p>'+esc(n.message)+'</p><small>'+esc(formatDate(n.created_at))+(n.read_at?' · تمت القراءة':' · جديد')+'</small></div>').join('')||'<p class="muted">لا توجد إشعارات حتى الآن.</p>'}catch(e){const list=$('notificationList');if(list)list.textContent=e.message}}
 async function markNotificationsRead(){try{await api('notifications/read',{method:'POST'});await loadNotifications()}catch(e){alert(e.message)}}
-async 
-const SFV_ROLE_AREAS={
- owner:['home','staff','tasks','departments','rooms','orders','prices','miceAdmin','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant','ownerGuidance','ownerDashboard','staffMonitor','businessAnalytics','secretAgent','secretStaff','marketPrices','secretRoom','ownerData','customerSuggestions','customerEngagement','customerFeatureRequests'],
- deputy_ceo:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports','assistant','customerSuggestions','customerEngagement','customerFeatureRequests'],
- manager:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports'],
- deputy_manager:['home','staff','tasks','rooms','attendance','leaves','files'],
- assistant_manager:['home','tasks','rooms','attendance','leaves','files'],
- employee:['home','tasks','rooms','attendance','leaves','files'],
- secret_agent:['home','prices','miceAdmin','assistant','secretAgent','secretStaff','marketPrices','secretRoom']
-};
 
 function sfvMenuAllowed(id){
  if(me?.role==='owner')return true;
