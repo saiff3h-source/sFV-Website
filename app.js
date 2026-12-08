@@ -76,19 +76,19 @@ async function markNotificationsRead(){try{await api('notifications/read',{metho
 async 
 const SFV_ROLE_AREAS={
  owner:['home','staff','tasks','departments','rooms','orders','prices','miceAdmin','rewardsSettings','customers','reviews','suggestions','accounts','attendance','leaves','finance','files','invoices','reports','audit','assistant','ownerGuidance','ownerDashboard','staffMonitor','businessAnalytics','secretAgent','secretStaff','marketPrices','secretRoom','ownerData','customerSuggestions','customerEngagement','customerFeatureRequests'],
- deputy_ceo:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports','customerSuggestions','customerEngagement','customerFeatureRequests'],
+ deputy_ceo:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports','assistant','customerSuggestions','customerEngagement','customerFeatureRequests'],
  manager:['home','staff','tasks','departments','rooms','attendance','leaves','files','reports'],
  deputy_manager:['home','staff','tasks','rooms','attendance','leaves','files'],
  assistant_manager:['home','tasks','rooms','attendance','leaves','files'],
  employee:['home','tasks','rooms','attendance','leaves','files'],
- secret_agent:['home','prices','miceAdmin','secretAgent','secretStaff','marketPrices','secretRoom']
+ secret_agent:['home','prices','miceAdmin','assistant','secretAgent','secretStaff','marketPrices','secretRoom']
 };
 
 function sfvMenuAllowed(id){
  if(me?.role==='owner')return true;
  const base=new Set(SFV_ROLE_AREAS[me?.role]||['home','tasks','attendance','files']);
  if(!base.has(id))return false;
- if(['orders','finance','invoices','audit','ownerData','customers','reviews','accounts','rewardsSettings','assistant','ownerGuidance','ownerDashboard','staffMonitor','businessAnalytics'].includes(id))return false;
+ if(['orders','finance','invoices','audit','ownerData','customers','reviews','accounts','rewardsSettings','ownerGuidance','ownerDashboard','staffMonitor','businessAnalytics'].includes(id))return false;
  if(['secretAgent','secretStaff','marketPrices'].includes(id))return me?.role==='secret_agent';
  if(id==='secretRoom')return ['owner','secret_agent'].includes(me?.role);
  if(['customerSuggestions','customerEngagement','customerFeatureRequests'].includes(id))return me?.role==='deputy_ceo';
