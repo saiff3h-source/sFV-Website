@@ -648,6 +648,9 @@ function submitAdminAssistantQuestion(){
  pendingAdminAssistantCommand=null;askAdminAssistant(q);
 }
 function cancelAdminAssistantCommand(){pendingAdminAssistantCommand=null;$('assistantAnswer').textContent='تم إلغاء الأمر. لم يتم إجراء أي تغيير.'}
+// Expose the inline HTML action explicitly so the admin button always reaches this handler.
+window.submitAdminAssistantQuestion=submitAdminAssistantQuestion;
+window.askAdminAssistant=askAdminAssistant;
 async function executeAdminAssistantCommand(){
  if(me?.role!=='owner'||!pendingAdminAssistantCommand)return;
  const command=pendingAdminAssistantCommand;pendingAdminAssistantCommand=null;
