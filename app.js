@@ -647,7 +647,7 @@ async function askAdminAssistant(question){
  if(answer)answer.textContent='جارٍ تحليل السؤال وربطه ببيانات الشركة…';
  if(status)status.textContent='جارٍ الاتصال بالمساعد الذكي…';
  try{
-  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q,history:adminAssistantHistory.slice(-8)})});
+  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q})});
   if(!result?.reply)throw Error('وصل رد غير مكتمل من خدمة الذكاء الاصطناعي.');
   if(answer)answer.textContent=result.reply;
   adminAssistantHistory.push({role:'user',content:q},{role:'assistant',content:result.reply});
@@ -660,11 +660,19 @@ async function askAdminAssistant(question){
   if(askButton)askButton.disabled=false;
  }
 }
-function clearAdminAssistantConversation(){
+async function clearAdminAssistantConversation(){
  if(me?.role!=='owner')return;
- adminAssistantHistory=[];
- if($('assistantAnswer'))$('assistantAnswer').textContent='تم مسح سياق المحادثة لهذه الجلسة. يمكنك بدء سؤال جديد.';
- if($('assistantStatus'))$('assistantStatus').textContent='سياق المحادثة فارغ؛ بيانات الشركة لا تتأثر.';
+ const answer=$('assistantAnswer'),status=$('assistantStatus');
+ if(answer)answer.textContent='جارٍ مسح ذاكرة المحادثة…';
+ try{
+  await api('assistant-chat',{method:'POST',body:JSON.stringify({action:'clear'})});
+  adminAssistantHistory=[];
+  if(answer)answer.textContent='تم مسح ذاكرة محادثة المساعد الخاصة بحسابك. بيانات الشركة لم تتغير.';
+  if(status)status.textContent='تم مسح ذاكرة المحادثة من الخادم.';
+ }catch(e){
+  if(answer)answer.textContent='تعذر مسح ذاكرة المحادثة من الخادم: '+(e.message||'حاول مرة أخرى.');
+  if(status)status.textContent='لم يتم تأكيد المسح.';
+ }
 }
 
 function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
