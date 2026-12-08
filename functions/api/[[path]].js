@@ -660,12 +660,12 @@ export async function onRequest({request,env}) {
   }
   if(route==='assistant-chat'&&method==='POST'){
    if(u.role!=='owner')return fail('المساعد الذكي متاح لرئيس التنفيذ فقط.',403);
-   if(!env.AI)return fail('لم يتم تفعيل ربط Workers AI في إعدادات Cloudflare بعد.',503);
    const b=await body(request);
    if(b.action==='clear'){
     await env.DB.prepare('DELETE FROM assistant_conversations WHERE owner_id=?').bind(u.id).run();
     return json({ok:true,cleared:true});
    }
+   if(!env.AI)return fail('لم يتم تفعيل ربط Workers AI في إعدادات Cloudflare بعد.',503);
    const assistantKey=await digest('assistant-chat:'+u.id),assistantWindow=10*60*1000;
    if(await rateBlocked(env,assistantKey,30,assistantWindow))return fail('وصلت إلى حد الأسئلة المؤقت. انتظر قليلاً ثم حاول مجدداً.',429);
    const question=typeof b.question==='string'?b.question.trim().slice(0,500):'';
