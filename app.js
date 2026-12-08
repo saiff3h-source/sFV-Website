@@ -567,76 +567,6 @@ async function loadCustomerFeatureRequests(){
   box.innerHTML='<div class="notice error">تعذر تحديث الطلبات: '+esc(e.message)+'<p><button type="button" class="secondary" onclick="loadCustomerFeatureRequests()">إعادة المحاولة</button></p></div>';
  }finally{if(refresh){refresh.disabled=false;refresh.textContent='تحديث الطلبات'}}
 }
-function askAdminAssistantLocal(question){
- if(me?.role!=='owner')return;
- const q=String(question||'').trim();
- if(!q)return;
- if(!adminAssistantData){$('assistantAnswer').textContent='حدّث بيانات الإدارة أولاً حتى أجيبك بأرقام حديثة.';return}
- const d=adminAssistantData,s=d.summary||{},f=d.finance||{},tot=f.totals||{},orders=d.orders||[];
- const countBy=status=>orders.filter(o=>o.status===status).length;
- const lines=[];
- if(/(?:اكتب|صياغة|جهز|جهّز|أنشئ).*(?:رد|رسالة)|(?:رد|رسالة).*(?:للعميل|لعميل)/.test(q)){
-  const ref=(q.match(/([0-9]{1,4}SFV)/i)||[])[1];
-  const order=ref?orders.find(o=>String(o.daily_order_no||'').toUpperCase()===ref.toUpperCase()):null;
-  const status=order?String(order.status||'غير محددة'):'غير محددة في البيانات المتاحة';
-  const orderLabel=order?(' للطلب '+String(order.daily_order_no)):'';
-  const statusLine=order?'حالة الطلب المسجلة: '+status+'.':'يرجى إدراج رقم الطلب والتحقق من حالته قبل إرسال الرد.';
-  $('assistantAnswer').textContent='مسودات ردود متنوعة — لا يتم إرسالها تلقائياً\n\n'+
-   '1) مختصر:\nمرحباً [اسم العميل]، شكراً لتواصلك'+orderLabel+'. '+statusLine+' نتابع طلبك ونشاركك أي تحديث مؤكد.\n\n'+
-   '2) ودود:\nأهلاً [اسم العميل]، يسعدنا تواصلك معنا. '+statusLine+' نقدّر انتظارك، وسنوافيك بالمستجدات المؤكدة فور توفرها.\n\n'+
-   '3) رسمي:\nعميلنا العزيز [اسم العميل]، نشكرك على التواصل مع SF V. '+statusLine+' نعمل على متابعة الطلب، وسيتم إبلاغك بأي تحديث موثوق.\n\n'+
-   'راجع حالة الطلب وصحة المعلومات قبل نسخ أي رد. هذه مسودات فقط.';
-  return;
- }
- const openings=[
-  'راجعت البيانات المتاحة، وهذه خلاصة ما وجدته:',
-  'بناءً على آخر تحديث للوحة الإدارة:',
-  'إليك الإجابة مرتبة حسب موضوع سؤالك:',
-  'فحصت ملخص SF V، وهذه أهم النقاط:'
- ];
- const closings=[
-  'إذا أردت قراراً عملياً، ابدأ بالنقطة التي تحتاج متابعة اليوم.',
-  'هذه قراءة للبيانات المسجلة فقط؛ راجع السجلات الأصلية قبل أي قرار مالي.',
-  'يمكنك طلب تحليل قسم محدد للحصول على تفاصيل أكثر.',
-  'الأرقام مرتبطة بآخر تحديث ظاهر أدناه، وليست بيانات لحظية.'
- ];
- adminAssistantReplyCount++;
- const intro=openings[(adminAssistantReplyCount-1)%openings.length];
- if(/مال|رصيد|شركة|مالي|إيراد|ايراد|مصروف|ميزاني|دخل|ربح|خسار|ملخص|حالة/.test(q)){
-  lines.push('الوضع المالي:', '• الرصيد المحسوب: '+moneySAR(tot.current_balance),
-   '• الإيرادات المسجلة: '+moneySAR(tot.income),
-   '• المصروفات المسجلة: '+moneySAR(tot.expenses),
-   'ملاحظة: هذا مجموع القيود الداخلية، وليس رصيداً بنكياً مؤكداً.');
- }
- if(/طلب|مبيعات|عميل|بيع|شراء|باقة|ملخص|حالة/.test(q)){
-  lines.push('الطلبات والعملاء:',
-   '• عدد الطلبات المحمّلة: '+orders.length+'، وملخص النظام: '+(Number(s.orders)||0),
-   '• جديدة: '+countBy('جديد')+' | مقبولة: '+countBy('مقبول')+' | قيد التنفيذ: '+countBy('قيد التنفيذ'),
-   '• مكتملة: '+countBy('مكتمل')+' | ملغاة: '+countBy('ملغي'),
-   '• القيمة الإجمالية: '+moneySAR(s.order_total)+' | قيمة المكتمل: '+moneySAR(s.completed_total));
-  if(countBy('جديد')+countBy('قيد التنفيذ')>0)lines.push('أولوية مقترحة: راجع الطلبات الجديدة وقيد التنفيذ، ثم حدّد مسؤولاً وموعداً لكل طلب.');
- }
- if(/مهم|موظف|فريق|إدار|شركة|ملخص|حالة|مهمات|مهام|قسم|أداء/.test(q)){
-  lines.push('الفريق والتشغيل:',
-   '• الموظفون النشطون: '+(Number(s.employees)||0)+'، المديرون النشطون: '+(Number(s.managers)||0),
-   '• المهام المفتوحة: '+(Number(s.open_tasks)||0)+' من إجمالي '+(Number(s.tasks)||0),
-   '• الأقسام المسجلة: '+(Number(s.departments)||0));
-  if(Number(s.open_tasks)>0)lines.push('اقتراح متابعة: راجع أعمار المهام المفتوحة وحدد المهام المتأخرة أولاً.');
- }
- if(/احتيال|نقاط|دعوة|خصم|إحالة/.test(q)){
-  lines.push('النقاط والإحالات:',
-   '• توجد قواعد تحقق على الخادم، لكن هذا الملخص لا يعرض كل سجلات الإحالة ولا يثبت عدم وجود احتيال.',
-   '• راجع سجل الطلب والإحالة الأصلي قبل اعتماد نقاط أو خصم.');
- }
- if(/اقتراح|حسن|تحسين|خطو|ماذا أفعل|خطة|أطور|تطوير/.test(q)||lines.length===0){
-  lines.push('خطوات عملية مقترحة:',
-   '1. رتّب الطلبات حسب الحالة وابدأ بالجديد وقيد التنفيذ.',
-   '2. راجع المهام المفتوحة مع المسؤولين وحدد موعداً لكل مهمة.',
-   '3. طابق الإيرادات والمصروفات مع الإثباتات الفعلية.',
-   '4. راجع سجل الرقابة قبل اعتماد أي تغيير حساس.');
- }
- $('assistantAnswer').textContent=intro+'\n\n'+lines.join('\n')+'\n\n'+closings[(adminAssistantReplyCount-1)%closings.length]+'\nآخر تحديث للبيانات: '+formatDate(d.loadedAt);
-}
 let pendingAdminAssistantCommand=null;
 let adminAssistantHistory=[];
 async function askAdminAssistant(question){
@@ -647,24 +577,30 @@ async function askAdminAssistant(question){
  if(answer)answer.textContent='جارٍ تحليل السؤال وربطه ببيانات الشركة…';
  if(status)status.textContent='جارٍ الاتصال بالمساعد الذكي…';
  try{
-  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q,history:adminAssistantHistory.slice(-8)})});
+  const result=await api('assistant-chat',{method:'POST',body:JSON.stringify({question:q})});
   if(!result?.reply)throw Error('وصل رد غير مكتمل من خدمة الذكاء الاصطناعي.');
   if(answer)answer.textContent=result.reply;
-  adminAssistantHistory.push({role:'user',content:q},{role:'assistant',content:result.reply});
-  adminAssistantHistory=adminAssistantHistory.slice(-8);
-  if(status)status.textContent='متصل · '+(result.model||'Cloudflare Workers AI')+' · سياق المحادثة محفوظ لهذه الجلسة فقط.';
+  if(status)status.textContent='متصل · '+(result.model||'Cloudflare Workers AI')+' · ذاكرة المحادثة محفوظة لحساب رئيس التنفيذ.';
  }catch(e){
-  askAdminAssistantLocal(q);
-  if(status)status.textContent='تعذر اتصال الذكاء الاصطناعي؛ عُرضت إجابة احتياطية من البيانات المحمّلة. '+(e.message||'');
+  if(answer)answer.textContent='لم أتمكن من توليد إجابة حقيقية الآن، لذلك لم أعرض إجابة تخمينية. '+(e.message||'تحقق من الاتصال وإعداد Workers AI ثم أعد المحاولة.');
+  if(status)status.textContent='غير متصل · لم يتم استخدام إجابة محلية بديلة.';
  }finally{
   if(askButton)askButton.disabled=false;
  }
 }
-function clearAdminAssistantConversation(){
+async function clearAdminAssistantConversation(){
  if(me?.role!=='owner')return;
- adminAssistantHistory=[];
- if($('assistantAnswer'))$('assistantAnswer').textContent='تم مسح سياق المحادثة لهذه الجلسة. يمكنك بدء سؤال جديد.';
- if($('assistantStatus'))$('assistantStatus').textContent='سياق المحادثة فارغ؛ بيانات الشركة لا تتأثر.';
+ const answer=$('assistantAnswer'),status=$('assistantStatus');
+ if(answer)answer.textContent='جارٍ مسح ذاكرة المحادثة…';
+ try{
+  await api('assistant-chat',{method:'POST',body:JSON.stringify({action:'clear'})});
+  adminAssistantHistory=[];
+  if(answer)answer.textContent='تم مسح ذاكرة محادثة المساعد الخاصة بحسابك. بيانات الشركة لم تتغير.';
+  if(status)status.textContent='تم مسح ذاكرة المحادثة من الخادم.';
+ }catch(e){
+  if(answer)answer.textContent='تعذر مسح ذاكرة المحادثة من الخادم: '+(e.message||'حاول مرة أخرى.');
+  if(status)status.textContent='لم يتم تأكيد المسح.';
+ }
 }
 
 function normalizeAssistantDigits(value){return String(value).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.')}
