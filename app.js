@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
 let me=null, data={}, staffAreaPermissionData=null, adminAssistantData=null, adminAssistantReplyCount=0, miceAdminItems=[];
+let pendingAdminAssistantCommand=null;
 const SFV_MENU_LABELS={home:'الرئيسية',staff:'الموظفون والصلاحيات',tasks:'المهام',departments:'الأقسام',rooms:'قاعات الفريق',orders:'طلبات العملاء',prices:'أسعار الباقات',miceAdmin:'إدارة تسوق للمستقبل',rewardsSettings:'إعدادات النقاط',customers:'إدارة العملاء',reviews:'التقييمات',suggestions:'الاقتراحات',accounts:'إدارة الحسابات',attendance:'الحضور والانصراف',leaves:'الإجازات',finance:'الخزنة المالية',files:'ملفات الموظفين',invoices:'الفواتير',reports:'تقارير الأداء',audit:'سجل الرقابة',assistant:'مساعد الإدارة',ownerGuidance:'سجل توجيه الرئيس التنفيذي',ownerDashboard:'لوحة أداء الشركة',staffMonitor:'متابعة الموظفين',businessAnalytics:'التوقعات والأرباح',secretAgent:'وحدة المتابعة الخاصة',secretStaff:'الموظفون السريون',marketPrices:'مراجعة أسعار السوق',ownerData:'السجل التنفيذي السري',secretRoom:'الغرفة السرية العليا',customerSuggestions:'اقتراحات العملاء',customerEngagement:'تفاعل العملاء',customerFeatureRequests:'طلبات أدوات العملاء'};
 updateSFVClock();setInterval(updateSFVClock,30000);
 const sfvPerformance={samples:[],slow:[],lastApiMs:0,failures:0,requests:0};
@@ -567,7 +568,6 @@ async function loadCustomerFeatureRequests(){
   box.innerHTML='<div class="notice error">تعذر تحديث الطلبات: '+esc(e.message)+'<p><button type="button" class="secondary" onclick="loadCustomerFeatureRequests()">إعادة المحاولة</button></p></div>';
  }finally{if(refresh){refresh.disabled=false;refresh.textContent='تحديث الطلبات'}}
 }
-let pendingAdminAssistantCommand=null;
 let adminAssistantHistory=[];
 async function askAdminAssistant(question){
  if(me?.role!=='owner')return;
