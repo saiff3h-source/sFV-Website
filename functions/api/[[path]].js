@@ -485,6 +485,38 @@ export async function onRequest({request,env}) {
    }
    return json({ok:true,status,reviewed_at:now,applied:status==='موافق عليه'});
   }
+  if(route==='secret-room'){
+   if(!['owner','secret_agent'].includes(u.role))return fail('الغرفة السرية العليا متاحة لرئيس التنفيذ والعميل السري فقط.',403);
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS sfv_secret_room_entries(id TEXT PRIMARY KEY,created_by TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,details TEXT NOT NULL,category TEXT NOT NULL DEFAULT 'ملاحظة',status TEXT NOT NULL DEFAULT 'مفتوح',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)").run();
+   if(method==='GET'){
+    const rows=await env.DB.prepare('SELECT e.id,e.created_by,e.title,e.details,e.category,e.status,e.created_at,e.updated_at,u.name created_by_name FROM sfv_secret_room_entries e JOIN users u ON u.id=e.created_by ORDER BY e.updated_at DESC LIMIT 300').all();
+    return json({entries:rows.results||[]});
+   }
+   if(method==='POST'){
+    const b=await body(request),title=String(b.title||'').trim(),details=String(b.details||'').trim(),category=String(b.category||'ملاحظة');
+    if(!title||title.length>120||!details||details.length>3000||!['ملاحظة','مهمة','تقرير','قرار'].includes(category))return fail('تحقق من العنوان والتفاصيل ونوع السجل.');
+    const rid=id(),now=new Date().toISOString();
+    await env.DB.prepare('INSERT INTO sfv_secret_room_entries(id,created_by,title,details,category,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').bind(rid,u.id,title,details,category,'مفتوح',now,now).run();
+    return json({ok:true,id:rid});
+   }
+   if(sub&&method==='PATCH'){
+    const b=await body(request),status=String(b.status||'');
+    if(!['مفتوح','قيد المتابعة','مكتمل'].includes(status))return fail('الحالة غير صحيحة.');
+    const row=await env.DB.prepare('SELECT id,created_by FROM sfv_secret_room_entries WHERE id=?').bind(sub).first();
+    if(!row)return fail('السجل غير موجود.',404);
+    if(u.role!=='owner'&&row.created_by!==u.id)return fail('يمكنك تعديل سجلاتك أنت فقط.',403);
+    await env.DB.prepare('UPDATE sfv_secret_room_entries SET status=?,updated_at=? WHERE id=?').bind(status,new Date().toISOString(),sub).run();
+    return json({ok:true});
+   }
+   if(sub&&method==='DELETE'){
+    const row=await env.DB.prepare('SELECT id,created_by FROM sfv_secret_room_entries WHERE id=?').bind(sub).first();
+    if(!row)return fail('السجل غير موجود.',404);
+    if(u.role!=='owner'&&row.created_by!==u.id)return fail('يمكنك حذف سجلاتك أنت فقط.',403);
+    await env.DB.prepare('DELETE FROM sfv_secret_room_entries WHERE id=?').bind(sub).run();
+    return json({ok:true});
+   }
+   return fail('طريقة الطلب غير مدعومة.',405);
+  }
   if(route==='secret-staff'&&['GET','POST'].includes(method)){
    if(!['owner','secret_agent'].includes(u.role))return fail('قسم الموظفين السريين متاح للرئيس التنفيذي والعميل السري فقط.',403);
    if(method==='GET'){const rows=await env.DB.prepare("SELECT id,name,whatsapp_phone,active,created_at FROM users WHERE role='secret_employee' AND id NOT IN (SELECT user_id FROM staff_terminations) ORDER BY created_at DESC LIMIT 7").all();return json({staff:rows.results||[],limit:7});}
