@@ -745,7 +745,7 @@ export async function onRequest({request,env}) {
    }catch(e){
     const detail=String(e?.message||'').slice(0,220);console.error('SFV Workers AI error:',detail);
     const lower=detail.toLowerCase();
-    const hint=/binding|env\\.ai|undefined/.test(lower)?'تحقق من ربط Workers AI باسم AI في إعدادات Cloudflare ثم أعد النشر.':/capacity|neurons|quota|limit|429|5035|403/.test(lower)?'قد تكون سعة الخدمة أو حصة الاستخدام قد انتهت مؤقتاً.':'تحقق من نشر آخر نسخة ومن ربط AI في Cloudflare.';
+    const hint=/binding|env\.ai|undefined/.test(lower)?'تحقق من ربط Workers AI باسم AI في إعدادات Cloudflare ثم أعد النشر.':/capacity|neurons|quota|limit|429|5035|403/.test(lower)?'قد تكون سعة الخدمة أو حصة الاستخدام قد انتهت مؤقتاً.':'تحقق من نشر آخر نسخة ومن ربط AI في Cloudflare.';
     return fail('تعذر تشغيل المساعد الذكي. '+hint+(detail?' تفاصيل الخطأ: '+detail:''),502);
    }
   }
