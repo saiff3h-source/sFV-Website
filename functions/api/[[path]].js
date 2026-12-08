@@ -322,6 +322,15 @@ export async function onRequest({request,env}) {
    return json({ok:true,message:'وصل طلبك إلى فريق SF V. ستراجعه الإدارة وتتواصل معك عند الحاجة.'});
   }
   const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  const menuRouteMap={staff:'staff',tasks:'tasks',departments:'departments',rooms:'rooms',orders:'orders',prices:'prices','ad-prices':'prices',miceAdmin:'miceAdmin',suggestions:'suggestions',attendance:'attendance',leaves:'leaves','employee-files':'files',reports:'reports','customer-suggestions':'customerSuggestions','customer-engagement':'customerEngagement','customer-feature-requests':'customerFeatureRequests'};
+  const requiredMenu=menuRouteMap[route];
+  if(requiredMenu&&u.role!=='owner'){
+   const roleMenus={deputy_ceo:['staff','tasks','departments','rooms','attendance','leaves','files','reports','customerSuggestions','customerEngagement','customerFeatureRequests'],manager:['staff','tasks','departments','rooms','attendance','leaves','files','reports','suggestions'],deputy_manager:['staff','tasks','rooms','attendance','leaves','files'],assistant_manager:['tasks','rooms','attendance','leaves','files'],employee:['tasks','rooms','attendance','leaves','files'],secret_agent:['prices','miceAdmin']};
+   if(!(roleMenus[u.role]||[]).includes(requiredMenu))return fail('هذه المنطقة غير متاحة لرتبتك.',403);
+   const permissionRow=await env.DB.prepare('SELECT permissions_json FROM staff_area_permissions WHERE user_id=?').bind(u.id).first();
+   let menuPermissions={};try{menuPermissions=JSON.parse(permissionRow?.permissions_json||'{}').sections||{}}catch{}
+   if(Object.prototype.hasOwnProperty.call(menuPermissions,requiredMenu)&&menuPermissions[requiredMenu]!==true)return fail('لم يمنحك رئيس التنفيذ صلاحية دخول هذه المنطقة.',403);
+  }
   if(route==='profile-photo'&&method==='POST'){
    const b=await body(request),action=String(b.action||'');
    if(action==='remove-all'){if(u.role!=='owner')return fail('هذه العملية لرئيس التنفيذ فقط.',403);await env.DB.prepare('UPDATE users SET profile_photo_data=NULL').run();await log(env,u.id,'حذف جميع الصور الشخصية');return json({ok:true})}
