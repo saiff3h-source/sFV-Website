@@ -120,96 +120,12 @@ async function sfvAreaPermission(env,user,area,action){
  return p.access===true&&(action==='access'||p.view===true)&&(action==='access'||action==='view'||p[action]===true);
 }
 
-export async function onRequest({request,env}) {
- if(!env.DB)return fail('بوابة الإدارة غير مفعّلة: اربط قاعدة D1 باسم DB ثم أعد النشر.',503);
- if(!['GET','HEAD','OPTIONS'].includes(request.method)){
-  if(!sameOrigin(request)||request.headers.get('Sec-Fetch-Site')==='cross-site')return fail('طلب غير مسموح.',403);
-  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))return fail('نوع محتوى الطلب غير مسموح.',415);
-  if(Number(request.headers.get('Content-Length')||0)>1200000)return fail('حجم الطلب أكبر من المسموح.',413);
- }
- const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
- const userColumns=await env.DB.prepare('PRAGMA table_info(users)').all();if(!userColumns.results.some(c=>c.name==='whatsapp_phone'))await env.DB.prepare('ALTER TABLE users ADD COLUMN whatsapp_phone TEXT').run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_analytics(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,event_type TEXT NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_analytics_day_type ON site_analytics(day_key,event_type)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_performance(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,metric TEXT NOT NULL,value REAL NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_performance_day_metric ON site_performance(day_key,metric)").run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_terminations(user_id TEXT PRIMARY KEY REFERENCES users(id),terminated_by TEXT NOT NULL,terminated_at TEXT NOT NULL,reason TEXT)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_reviews(id TEXT PRIMARY KEY,reviewer_id TEXT NOT NULL,user_id TEXT NOT NULL,score INTEGER NOT NULL,notes TEXT,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS suggestions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,details TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_suggestions(id TEXT PRIMARY KEY,title TEXT NOT NULL,details TEXT,customer_name TEXT,contact TEXT,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_poll_votes(id TEXT PRIMARY KEY,poll_id TEXT NOT NULL,choice TEXT NOT NULL,phone_hash TEXT NOT NULL,customer_name TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(poll_id,phone_hash))').run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS customer_reviews(id TEXT PRIMARY KEY,product TEXT NOT NULL,rating INTEGER NOT NULL,details TEXT NOT NULL,customer_name TEXT NOT NULL,phone_hash TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'بانتظار المراجعة',created_at TEXT NOT NULL)").run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS restock_requests(id TEXT PRIMARY KEY,product TEXT NOT NULL,customer_name TEXT NOT NULL,contact TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL)').run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS owner_guidance(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES users(id),category TEXT NOT NULL,title TEXT NOT NULL,details TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'اقتراح — غير منفذ',created_at TEXT NOT NULL)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS ceo_delegation(id INTEGER PRIMARY KEY CHECK(id=1),owner_id TEXT NOT NULL REFERENCES users(id),deputy_id TEXT NOT NULL REFERENCES users(id),active INTEGER NOT NULL DEFAULT 0,started_at TEXT,ended_at TEXT,updated_at TEXT NOT NULL)").run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS notifications(id TEXT PRIMARY KEY,recipient_id TEXT NOT NULL,actor_id TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL,read_at TEXT)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_salaries(user_id TEXT PRIMARY KEY REFERENCES users(id),monthly_salary REAL NOT NULL DEFAULT 0,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_deductions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),amount REAL NOT NULL,reason TEXT NOT NULL,basis TEXT NOT NULL,month TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
-  const payrollDeductionColumns=await env.DB.prepare('PRAGMA table_info(payroll_deductions)').all();if(!payrollDeductionColumns.results.some(c=>c.name==='deduction_type'))await env.DB.prepare("ALTER TABLE payroll_deductions ADD COLUMN deduction_type TEXT NOT NULL DEFAULT 'fixed'").run();if(!payrollDeductionColumns.results.some(c=>c.name==='percentage'))await env.DB.prepare('ALTER TABLE payroll_deductions ADD COLUMN percentage REAL').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS payroll_payments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,month TEXT NOT NULL,amount REAL NOT NULL,paid_at TEXT NOT NULL,note TEXT)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS attendance(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL,notes TEXT)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS leave_requests(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,start_date TEXT NOT NULL,end_date TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT \'قيد المراجعة\',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS finance_entries(id TEXT PRIMARY KEY,kind TEXT NOT NULL,amount REAL NOT NULL,description TEXT NOT NULL,entry_date TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS finance_settings(id INTEGER PRIMARY KEY CHECK(id=1),opening_balance REAL NOT NULL)').run();
-  const financeBase=await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN kind='إيراد' THEN amount ELSE -amount END),0) net FROM finance_entries").first();
-  await env.DB.prepare('INSERT OR IGNORE INTO finance_settings(id,opening_balance) VALUES(1,?)').bind(100-(Number(financeBase?.net)||0)).run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS employee_files(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,title TEXT NOT NULL,reference TEXT,note TEXT,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY,invoice_no TEXT NOT NULL UNIQUE,customer_name TEXT NOT NULL,customer_phone TEXT,description TEXT NOT NULL,amount REAL NOT NULL,status TEXT NOT NULL DEFAULT \'غير مدفوعة\',created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,customer_name TEXT NOT NULL,customer_phone TEXT NOT NULL,items_json TEXT NOT NULL,total REAL NOT NULL,notes TEXT,status TEXT NOT NULL DEFAULT \'جديد\',created_at TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS store_policy(id INTEGER PRIMARY KEY CHECK(id=1),warranty_days INTEGER NOT NULL DEFAULT 1 CHECK(warranty_days BETWEEN 1 AND 3),return_days INTEGER NOT NULL DEFAULT 1 CHECK(return_days BETWEEN 1 AND 3),updated_at TEXT NOT NULL,updated_by TEXT)').run();
-  await env.DB.prepare('INSERT OR IGNORE INTO store_policy(id,warranty_days,return_days,updated_at) VALUES(1,1,1,?)').bind(new Date().toISOString()).run();
-  const orderPolicyColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();
-  if(!orderPolicyColumns.results.some(c=>c.name==='warranty_days'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN warranty_days INTEGER NOT NULL DEFAULT 1').run();
-  if(!orderPolicyColumns.results.some(c=>c.name==='return_days'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN return_days INTEGER NOT NULL DEFAULT 1').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_memberships(phone TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS package_prices(package_id TEXT PRIMARY KEY,package_name TEXT NOT NULL,price REAL NOT NULL CHECK(price>=1),updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS store_mice(id TEXT PRIMARY KEY,name TEXT NOT NULL,price REAL NOT NULL CHECK(price>=1),tag TEXT NOT NULL,features_json TEXT NOT NULL,market_price REAL NOT NULL DEFAULT 0,discount_amount INTEGER NOT NULL DEFAULT 4,image_data TEXT,active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)').run();
-  for(const col of [{name:'market_price',sql:'REAL NOT NULL DEFAULT 0'},{name:'discount_amount',sql:'INTEGER NOT NULL DEFAULT 4'},{name:'image_data',sql:'TEXT'}]){const cols=await env.DB.prepare('PRAGMA table_info(store_mice)').all();if(!cols.results.some(c=>c.name===col.name))await env.DB.prepare('ALTER TABLE store_mice ADD COLUMN '+col.name+' '+col.sql).run();}await env.DB.prepare('UPDATE store_mice SET market_price=price+4 WHERE market_price=0').run();
-  for(const m of [{id:'mouse_m90',name:'Logitech M90 سلكي',price:25,tag:'اقتصادي',features:['اتصال USB سلكي','مناسب للاستخدام اليومي','السعر المرجعي: جرير']},{id:'mouse_m185',name:'Logitech M185 لاسلكي',price:37,tag:'لاسلكي',features:['اتصال لاسلكي 2.4GHz','مستقبل USB صغير','السعر المرجعي: جرير']},{id:'mouse_m190',name:'Logitech M190 لاسلكي',price:48,tag:'حجم كامل',features:['تصميم مريح بحجم كامل','اتصال لاسلكي','السعر المرجعي: eXtra']},{id:'mouse_deathadder',name:'Razer DeathAdder Essential',price:109,tag:'للألعاب',features:['ماوس ألعاب سلكي','تصميم مريح','السعر المرجعي: رأس الهرم']}]) await env.DB.prepare('INSERT OR IGNORE INTO store_mice(id,name,price,tag,features_json,active,updated_at) VALUES(?,?,?,?,?,1,?)').bind(m.id,m.name,m.price,m.tag,JSON.stringify(m.features),new Date().toISOString()).run();for(const p of [{id:'start',name:'باقة الانطلاقة',price:149},{id:'boost',name:'باقة التعزيز',price:299},{id:'pro',name:'الباقة الاحترافية',price:599}])await env.DB.prepare('INSERT OR IGNORE INTO package_prices(package_id,package_name,price,updated_at) VALUES(?,?,?,?)').bind(p.id,p.name,p.price,new Date().toISOString()).run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_rewards(phone TEXT PRIMARY KEY,customer_name TEXT NOT NULL,referral_code TEXT NOT NULL UNIQUE,points INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS reward_settings(id INTEGER PRIMARY KEY CHECK(id=1),referral_points INTEGER NOT NULL DEFAULT 10,points_per_5_percent INTEGER NOT NULL DEFAULT 100,updated_at TEXT NOT NULL)').run();await env.DB.prepare('INSERT OR IGNORE INTO reward_settings(id,referral_points,points_per_5_percent,updated_at) VALUES(1,10,100,?)').bind(new Date().toISOString()).run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_referrals(invitee_phone TEXT PRIMARY KEY,referrer_phone TEXT NOT NULL,created_at TEXT NOT NULL,bonus_awarded INTEGER NOT NULL DEFAULT 0)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS points_ledger(id TEXT PRIMARY KEY,phone TEXT NOT NULL,order_id TEXT NOT NULL,kind TEXT NOT NULL,points INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(phone,order_id,kind))').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_email_memberships(email TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_room_members(room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_messages(id TEXT PRIMARY KEY,room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),message_text TEXT,image_data TEXT,created_at TEXT NOT NULL)').run();
-  await env.DB.prepare('CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY,applied_at TEXT NOT NULL)').run();
-  const managerRankMigration=await env.DB.prepare("SELECT version FROM schema_migrations WHERE version='manager-rank-20261202'").first();
-  if(!managerRankMigration){await env.DB.prepare("UPDATE users SET role='manager' WHERE role='deputy'").run();await env.DB.prepare("INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES('manager-rank-20261202',?)").bind(new Date().toISOString()).run();}
-  const orderColumns=await env.DB.prepare('PRAGMA table_info(orders)').all();if(!orderColumns.results.some(c=>c.name==='customer_email'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN customer_email TEXT').run();if(!orderColumns.results.some(c=>c.name==='daily_order_no'))await env.DB.prepare('ALTER TABLE orders ADD COLUMN daily_order_no TEXT').run();await env.DB.prepare('CREATE TABLE IF NOT EXISTS daily_order_counters(day_key TEXT PRIMARY KEY,last_number INTEGER NOT NULL CHECK(last_number BETWEEN 1 AND 1000))').run();
-  // Versioned database performance migration: indexes are created once, not on every API request.
-  const indexMigration=await env.DB.prepare("SELECT version FROM schema_migrations WHERE version='20261202-performance-indexes-v1'").first();
-  if(!indexMigration){
-   await env.DB.batch([
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_sessions_user_expiry ON sessions(user_id,expires_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_tasks_department_created ON tasks(department_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_tasks_assignee_created ON tasks(assignee_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_activity_user_id ON activity(user_id,id)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_staff_reviews_user_created ON staff_reviews(user_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_staff_reviews_reviewer ON staff_reviews(reviewer_id)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_notifications_recipient_read_created ON notifications(recipient_id,read_at,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_orders_phone_created ON orders(customer_phone,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(customer_email)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_attendance_user_created ON attendance(user_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leave_user_created ON leave_requests(user_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_leave_status_created ON leave_requests(status,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_finance_entry_date_created ON finance_entries(entry_date,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_payroll_deductions_user_month ON payroll_deductions(user_id,month)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_payroll_payments_user_month ON payroll_payments(user_id,month)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_employee_files_user_created ON employee_files(user_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_chat_members_user_room ON chat_room_members(user_id,room_id)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_chat_messages_room_created ON chat_messages(room_id,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_suggestions_created ON suggestions(created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_points_ledger_phone_created ON points_ledger(phone,created_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_referrals_referrer_bonus ON customer_referrals(referrer_phone,bonus_awarded)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_terminations_created ON staff_terminations(terminated_at)"),
-    env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_invoices_created ON invoices(created_at)")
-   ]);
-   await env.DB.prepare('INSERT INTO schema_migrations(version,applied_at) VALUES(?,?)').bind('20261202-performance-indexes-v1',new Date().toISOString()).run();
-  }
+
+let sfvSchemaReady;
+async function ensureSchema(env){
+ if(!sfvSchemaReady){
+  sfvSchemaReady=(async()=>{
+ await ensureSchema(env);
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',writeKey=await digest('api-write:'+ip),windowMs=5*60*1000;
@@ -217,7 +133,6 @@ export async function onRequest({request,env}) {
    await rateFailure(env,writeKey,120,windowMs);
   }
  try {
-  if(['staff-area-permissions','mice','prices'].includes(route))await env.DB.prepare('CREATE TABLE IF NOT EXISTS staff_area_permissions(user_id TEXT PRIMARY KEY,permissions_json TEXT NOT NULL,updated_at TEXT NOT NULL)').run();
   if(route==='mice'&&method==='GET'){const rows=await env.DB.prepare('SELECT id,name,price,tag,features_json,market_price,discount_amount,image_data FROM store_mice WHERE active=1 ORDER BY rowid').all();return json({mice:rows.results.map(m=>({...m,features:(()=>{try{return JSON.parse(m.features_json)}catch{return []}})()}))})}
   if(route==='prices'&&method==='GET'){const rows=await env.DB.prepare("SELECT package_id id,package_name name,price FROM package_prices ORDER BY CASE package_id WHEN 'start' THEN 1 WHEN 'boost' THEN 2 ELSE 3 END").all();return json({prices:rows.results})}
   if(route==='status'&&method==='GET'){const [x,user]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first(),sessionUser(request,env)]);return json({initialized:x.n>0,user})}
