@@ -9,3 +9,5 @@ database_id = "de4e99dd-f56a-47b3-b270-e30907fb4bdb"
 
 [ai]
 binding = "AI"
+
+[previews]
