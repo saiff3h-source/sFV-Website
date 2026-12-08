@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 
 function updateSFVClock(){const now=new Date();const time=new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Riyadh',hour:'numeric',minute:'2-digit',hourCycle:'h12'}).format(now).replace(' AM',' ص').replace(' PM',' م');const date=new Intl.DateTimeFormat('ar-SA',{timeZone:'Asia/Riyadh',weekday:'long',year:'numeric',month:'long',day:'numeric'}).format(now);const t=$('clockTime'),d=$('clockDate');if(t)t.textContent=time;if(d)d.textContent=date+' · توقيت السعودية (الرياض)'}
-let me=null, data={};
+let me=null, data={}, staffAreaPermissionData=null, adminAssistantData=null, adminAssistantReplyCount=0;
 updateSFVClock();setInterval(updateSFVClock,30000);
 const sfvPerformance={samples:[],slow:[],lastApiMs:0,failures:0,requests:0};
 function sfvPerformanceSensor(path,elapsed,ok){
@@ -315,7 +315,6 @@ async function updateStaff(id){
  if(!confirm('تأكيد تحديث ملف الموظف '+person.name+'؟\\n\\n'+changes.join('\\n')+'\\n\\nسيتم تطبيق صلاحيات الرتبة الجديدة وتسجيل التغيير في سجل الرقابة.'))return;
  try{await api('staff/'+id,{method:'PATCH',body:JSON.stringify({role,department_id})});alert('تم تحديث ملف الموظف بنجاح.');await refresh()}catch(e){alert(e.message)}
 }
-let staffAreaPermissionData=null;
 async function editAreaPermissions(id){
  try{
   const r=await api('staff-area-permissions');staffAreaPermissionData=r;
@@ -745,9 +744,6 @@ async function recordSalaryPayment(){
 
 
 /* Restored admin panel handlers that were referenced by the UI but missing. */
-let adminAssistantData=null;
-let adminAssistantReplyCount=0;
-
 async function refreshAdminAssistant(){
  if(me?.role!=='owner')return;
  const status=$('assistantStatus');
