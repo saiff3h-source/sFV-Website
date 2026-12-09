@@ -602,9 +602,11 @@ export async function onRequest({request,env}) {
    if(u.role!=='owner')return fail('مؤشرات الموقع متاحة للرئيس التنفيذي فقط.',403);
    const today=riyadhDay(),todayDate=new Date(today+'T00:00:00Z'),weekStartDate=new Date(todayDate);
    weekStartDate.setUTCDate(weekStartDate.getUTCDate()-weekStartDate.getUTCDay());
-   const weekStart=weekStartDate.toISOString().slice(0,10),monthStart=today.slice(0,7)+'-01';
-   const visitorsRange=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors FROM site_analytics WHERE day_key>=? GROUP BY day_key ORDER BY day_key").bind(monthStart).all();
-   const visitorPeriods=await env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN day_key=? THEN visitor_hash END) today,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) week,COUNT(DISTINCT visitor_hash) month FROM site_analytics WHERE event_type='view' AND day_key>=?").bind(today,weekStart,monthStart).first();
+   const weekStart=weekStartDate.toISOString().slice(0,10),monthStart=today.slice(0,7)+'-01',historyStartDate=new Date(todayDate);
+   historyStartDate.setUTCDate(historyStartDate.getUTCDate()-29);
+   const historyStart=historyStartDate.toISOString().slice(0,10),periodStart=weekStart<monthStart?weekStart:monthStart,dataStart=historyStart<periodStart?historyStart:periodStart;
+   const visitorsRange=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors FROM site_analytics WHERE day_key>=? GROUP BY day_key ORDER BY day_key").bind(dataStart).all();
+   const visitorPeriods=await env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN day_key=? THEN visitor_hash END) today,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) week,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) month FROM site_analytics WHERE event_type='view' AND day_key>=?").bind(today,weekStart,monthStart,periodStart).first();
    const visitorsByDay=new Map((visitorsRange.results||[]).map(x=>[x.day_key,Number(x.visitors||0)]));
    const visitorHistory=[];
    for(let i=29;i>=0;i--){const d=new Date(todayDate);d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);visitorHistory.push({day:key,visitors:visitorsByDay.get(key)||0});}
