@@ -246,6 +246,14 @@ async function loadBusinessAnalytics(){
  try{
   const d=await api('business-analytics'),f=d.forecast||{},t=d.totals||{};
   $('baVisitors').textContent=Number(t.visitors||0).toLocaleString('ar-SA');
+  const vp=d.visitor_periods||{},fmtDate=x=>x?new Date(x+'T00:00:00').toLocaleDateString('ar-SA',{year:'numeric',month:'long',day:'numeric'}):'—';
+  $('baVisitorsToday').textContent=Number(vp.today||0).toLocaleString('ar-SA');
+  $('baVisitorsTodayDate').textContent=fmtDate(vp.today_date);
+  $('baVisitorsWeek').textContent=Number(vp.week||0).toLocaleString('ar-SA');
+  $('baVisitorsWeekDate').textContent='من '+fmtDate(vp.week_start)+' إلى '+fmtDate(vp.week_end);
+  $('baVisitorsMonth').textContent=Number(vp.month||0).toLocaleString('ar-SA');
+  $('baVisitorsMonthDate').textContent='من '+fmtDate(vp.month_start)+' إلى '+fmtDate(vp.month_end);
+  $('baVisitorHistory').innerHTML=(d.visitor_history||[]).slice().reverse().map(x=>'<div class="task"><b>'+esc(fmtDate(x.day))+'</b> · عدد الزوار: <strong>'+Number(x.visitors||0).toLocaleString('ar-SA')+'</strong></div>').join('')||'<p class="muted">لا توجد بيانات زوار مسجلة بعد.</p>';
   $('baActive').textContent=Number(t.active_users||0).toLocaleString('ar-SA');
   $('baOrders').textContent=Number(t.submitted_orders||0).toLocaleString('ar-SA');
   $('baPaidOrders').textContent=Number(t.paid_orders||0).toLocaleString('ar-SA');
