@@ -802,13 +802,13 @@ export async function onRequest({request,env}) {
   if(route==='staff-whatsapp'&&method==='POST'){if(u.role!=='owner')return fail('تحديث أرقام الموظفين متاح لرئيس التنفيذ فقط.',403);const b=await body(request),staffId=String(b.user_id||''),phone=normalizeWhatsApp(b.whatsapp_phone);if(!staffId||!phone)return fail('اختر موظفاً وأدخل رقم واتساب صحيحاً.');const target=await env.DB.prepare('SELECT id,name FROM users WHERE id=?').bind(staffId).first();if(!target)return fail('الموظف غير موجود.');await env.DB.prepare('UPDATE users SET whatsapp_phone=? WHERE id=?').bind(phone,staffId).run();await log(env,u.id,'تحديث رقم واتساب الموظف: '+target.name);return json({ok:true,whatsapp_phone:phone})}
   if(route==='me'&&method==='GET')return json({user:u});
   if(route==='notifications'&&method==='GET'){
-   if(u.role!=='manager')return fail('الإشعارات متاحة لمدير القسم فقط.',403);
+   if(!['owner','deputy_ceo','manager','deputy_manager','assistant_manager','employee'].includes(u.role))return fail('لا تملك صلاحية عرض الإشعارات.',403);
    const rows=await env.DB.prepare('SELECT n.id,n.message,n.created_at,n.read_at,a.name actor_name FROM notifications n JOIN users a ON a.id=n.actor_id WHERE n.recipient_id=? ORDER BY n.created_at DESC LIMIT 50').bind(u.id).all();
    const unread=await env.DB.prepare('SELECT COUNT(*) n FROM notifications WHERE recipient_id=? AND read_at IS NULL').bind(u.id).first();
    return json({notifications:rows.results,unread_count:unread.n||0});
   }
   if(route==='notifications'&&sub==='read'&&method==='POST'){
-   if(u.role!=='manager')return fail('الإشعارات متاحة لمدير القسم فقط.',403);
+   if(!['owner','deputy_ceo','manager','deputy_manager','assistant_manager','employee'].includes(u.role))return fail('لا تملك صلاحية تعديل الإشعارات.',403);
    await env.DB.prepare('UPDATE notifications SET read_at=? WHERE recipient_id=? AND read_at IS NULL').bind(new Date().toISOString(),u.id).run();
    return json({ok:true});
   }
