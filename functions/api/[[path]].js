@@ -1223,10 +1223,17 @@ export async function onRequest({request,env}) {
   }
   if(route==='tasks'&&sub&&parts[2]==='submit'&&method==='POST'){
    const task=await env.DB.prepare('SELECT * FROM tasks WHERE id=?').bind(sub).first();if(!task||task.assignee_id!==u.id)return fail('إبلاغ الإنجاز متاح لصاحب المهمة فقط.',403);if(['مكتملة','ملغاة'].includes(task.status))return fail('لا يمكن إرسال هذه المهمة للمراجعة.',409);if(task.status==='بانتظار اعتماد الإنجاز')return fail('المهمة بانتظار المراجعة بالفعل.',409);
+   const assignee=await env.DB.prepare('SELECT role,department_id FROM users WHERE id=?').bind(task.assignee_id).first();
+   const nextSupervisorRole={employee:'assistant_manager',assistant_manager:'deputy_manager',deputy_manager:'manager',manager:'deputy_ceo',deputy_ceo:'owner'}[assignee?.role];
    const assignedBy=task.assigned_by?await env.DB.prepare('SELECT id,role,active FROM users WHERE id=?').bind(task.assigned_by).first():null;
-   const today=riyadhDay();const onLeave=assignedBy?await env.DB.prepare("SELECT id FROM leave_requests WHERE user_id=? AND status IN ('مقبولة','معتمدة','موافق عليها') AND start_date<=? AND end_date>=? LIMIT 1").bind(assignedBy.id,today,today).first():null;
-   const terminated=assignedBy?await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(assignedBy.id).first():null;
-   const approver=assignedBy&&assignedBy.active&&!terminated&&!onLeave?assignedBy:await env.DB.prepare("SELECT id FROM users WHERE role='owner' AND active=1 LIMIT 1").first();
+   const today=riyadhDay();let supervisor=null;
+   if(nextSupervisorRole&&nextSupervisorRole!=='owner'){
+    if(assignedBy&&assignedBy.role===nextSupervisorRole)supervisor=assignedBy;
+    else supervisor=await env.DB.prepare('SELECT id,role,active FROM users WHERE role=? AND department_id=? AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations) ORDER BY created_at ASC LIMIT 1').bind(nextSupervisorRole,assignee.department_id).first();
+   }
+   const supervisorOnLeave=supervisor?await env.DB.prepare("SELECT id FROM leave_requests WHERE user_id=? AND status='مقبولة' AND start_date<=? AND end_date>=? LIMIT 1").bind(supervisor.id,today,today).first():null;
+   const supervisorTerminated=supervisor?await env.DB.prepare('SELECT user_id FROM staff_terminations WHERE user_id=?').bind(supervisor.id).first():null;
+   const approver=nextSupervisorRole==='owner'?await env.DB.prepare("SELECT id FROM users WHERE role='owner' AND active=1 LIMIT 1").first():(supervisor&&supervisor.active&&!supervisorTerminated&&!supervisorOnLeave?supervisor:await env.DB.prepare("SELECT id FROM users WHERE role='owner' AND active=1 LIMIT 1").first());
    if(!approver)return fail('تعذر تحديد رئيس التنفيذ لاعتماد الإنجاز.');
    const b=await body(request),note=String(b.note||'').trim().slice(0,500),now=new Date().toISOString();
    await env.DB.prepare("UPDATE tasks SET status='بانتظار اعتماد الإنجاز',approval_by=?,submitted_at=?,completion_note=? WHERE id=?").bind(approver.id,now,note,sub).run();
