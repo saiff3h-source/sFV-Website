@@ -1211,7 +1211,7 @@ export async function onRequest({request,env}) {
    const currentAssignee=await env.DB.prepare('SELECT role FROM users WHERE id=?').bind(t.assignee_id).first();
    if(!target||ranks[target.role]<=ranks[u.role]||(u.role!=='owner'&&u.role!=='deputy_ceo'&&target.department_id!==u.department_id)||target.department_id!==t.department_id)return fail('اختر موظفاً نشطاً من رتبة أدنى وفي القسم نفسه.',403);
    if(u.role!=='owner'&&u.role!=='deputy_ceo'&&t.assigned_by!==u.id&&ranks[currentAssignee?.role]<=ranks[u.role])return fail('لا يمكنك نقل مهمة خارج نطاق الرتبة التي تشرف عليها.',403);
-   await env.DB.prepare("UPDATE tasks SET assignee_id=?,assigned_by=?,approval_by=NULL,submitted_at=NULL,completion_note=NULL,status='جديدة' WHERE id=?").bind(target.id,u.id,sub).run();await log(env,u.id,'إعادة إسناد المهمة إلى '+target.name);return json({ok:true})
+   await env.DB.prepare("UPDATE tasks SET assignee_id=?,assigned_by=?,approval_by=NULL,submitted_at=NULL,completion_note=NULL,status='جديدة' WHERE id=?").bind(target.id,u.id,sub).run();await env.DB.prepare('INSERT INTO notifications(id,recipient_id,actor_id,message,created_at) VALUES(?,?,?,?,?)').bind(id(),target.id,u.id,'تم إسناد مهمة إليك: '+t.title,new Date().toISOString()).run();await log(env,u.id,'إعادة إسناد المهمة إلى '+target.name);return json({ok:true})
   }
   if(route==='tasks'&&method==='POST'){
    const b=await body(request),ranks={owner:0,deputy_ceo:1,manager:2,deputy_manager:3,assistant_manager:4,employee:5};
@@ -1219,7 +1219,7 @@ export async function onRequest({request,env}) {
    const target=await env.DB.prepare("SELECT * FROM users WHERE id=? AND active=1 AND role IN ('deputy_ceo','manager','deputy_manager','assistant_manager','employee') AND id NOT IN (SELECT user_id FROM staff_terminations)").bind(b.assignee_id).first();
    if(!target||ranks[target.role]<=ranks[u.role]||(u.role!=='owner'&&u.role!=='deputy_ceo'&&target.department_id!==u.department_id))return fail('يمكنك إسناد المهام إلى رتبة أدنى منك فقط داخل نطاق قسمك.',403);
    if(typeof b.title!=='string'||!b.title.trim())return fail('اكتب عنوان المهمة.');
-   const tid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO tasks(id,title,description,department_id,assignee_id,status,created_at,assigned_by) VALUES(?,?,?,?,?,?,?,?)').bind(tid,b.title.trim().slice(0,140),String(b.description||'').slice(0,1000),target.department_id,target.id,'جديدة',now,u.id).run();await log(env,u.id,'إسناد مهمة إلى '+target.name);return json({ok:true,id:tid})
+   const tid=id(),now=new Date().toISOString();await env.DB.prepare('INSERT INTO tasks(id,title,description,department_id,assignee_id,status,created_at,assigned_by) VALUES(?,?,?,?,?,?,?,?)').bind(tid,b.title.trim().slice(0,140),String(b.description||'').slice(0,1000),target.department_id,target.id,'جديدة',now,u.id).run();await env.DB.prepare('INSERT INTO notifications(id,recipient_id,actor_id,message,created_at) VALUES(?,?,?,?,?)').bind(id(),target.id,u.id,'تم إسناد مهمة إليك: '+b.title.trim().slice(0,100),now).run();await log(env,u.id,'إسناد مهمة إلى '+target.name);return json({ok:true,id:tid})
   }
   if(route==='tasks'&&sub&&parts[2]==='submit'&&method==='POST'){
    const task=await env.DB.prepare('SELECT * FROM tasks WHERE id=?').bind(sub).first();if(!task||task.assignee_id!==u.id)return fail('إبلاغ الإنجاز متاح لصاحب المهمة فقط.',403);if(['مكتملة','ملغاة'].includes(task.status))return fail('لا يمكن إرسال هذه المهمة للمراجعة.',409);if(task.status==='بانتظار اعتماد الإنجاز')return fail('المهمة بانتظار المراجعة بالفعل.',409);
