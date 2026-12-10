@@ -931,7 +931,7 @@ function sfvSafePhotoSrc(value){const src=String(value||'');return src.length<=5
 function sfvPhotoDecodeFallback(img){if(!img)return;img.onerror=null;img.src=SFV_AVATAR_FALLBACK}
 function sfvApplyPhoto(img,value){if(!img)return;img.onerror=()=>sfvPhotoDecodeFallback(img);img.src=sfvSafePhotoSrc(value)}
 async function sfvPhotoData(file){
- if(!file||!/^image\\/(jpeg|png|webp)$/i.test(file.type||''))throw Error('اختر صورة JPG أو PNG أو WEBP. إذا كانت الصورة بصيغة أخرى فحوّلها إلى JPG أولاً.');
+ if(!file||!/^image\/(jpeg|png|webp)$/i.test(file.type||''))throw Error('اختر صورة JPG أو PNG أو WEBP. إذا كانت الصورة بصيغة أخرى فحوّلها إلى JPG أولاً.');
  if(file.size>6*1024*1024)throw Error('حجم الصورة يجب ألا يتجاوز 6 ميجابايت.');
  let source=null,release=null;
  try{
