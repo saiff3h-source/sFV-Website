@@ -1,0 +1,11 @@
+name = "sfv-daily-executive-report"
+main = "workers/daily-executive-report.js"
+compatibility_date = "2026-11-28"
+
+[triggers]
+crons = ["0 16 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sfv-admin-db"
+database_id = "de4e99dd-f56a-47b3-b270-e30907fb4bdb"
