@@ -48,7 +48,7 @@ async function refreshMarketWatchSource(env,source){
 }
 
 const riyadhDay=()=>{const p=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));return `${v.year}-${v.month}-${v.day}`};
-const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));const hour=Number(v.hour);return !['Fri','Sat'].includes(v.weekday)&&hour>=13&&hour<22};
+const isAdminWorkTime=()=>{const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',weekday:'short',hour:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const v=Object.fromEntries(p.map(x=>[x.type,x.value]));const hour=Number(v.hour);return !['Fri','Sat'].includes(v.weekday)&&hour>=11&&hour<19};
 async function createSecurityBackup(env,reason){
  if(!env.BACKUPS||!env.BACKUP_ENCRYPTION_KEY||!env.RESEND_API_KEY||!env.ALERT_FROM)throw new Error('Security backup storage or notification is not configured');
  let raw;try{raw=Uint8Array.from(atob(env.BACKUP_ENCRYPTION_KEY),c=>c.charCodeAt(0))}catch{throw new Error('Invalid backup encryption key')}
