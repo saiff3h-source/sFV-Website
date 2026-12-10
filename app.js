@@ -927,7 +927,7 @@ async function loadAudit(){
 
 
 const SFV_AVATAR_FALLBACK='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 80 80%22%3E%3Ccircle cx=%2240%22 cy=%2240%22 r=%2240%22 fill=%22%23173345%22/%3E%3Ccircle cx=%2240%22 cy=%2229%22 r=%2214%22 fill=%22%2356d8cb%22/%3E%3Cpath d=%22M10 80c3-20 14-30 30-30s27 10 30 30%22 fill=%22%2356d8cb%22/%3E%3C/svg%3E';
-function sfvSafePhotoSrc(value){const src=String(value||'');return src.length<=500000&&/^data:image\\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)?src:SFV_AVATAR_FALLBACK}
+function sfvSafePhotoSrc(value){const src=String(value||'');return src.length<=500000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)?src:SFV_AVATAR_FALLBACK}
 function sfvPhotoDecodeFallback(img){if(!img)return;img.onerror=null;img.src=SFV_AVATAR_FALLBACK}
 function sfvApplyPhoto(img,value){if(!img)return;img.onerror=()=>sfvPhotoDecodeFallback(img);img.src=sfvSafePhotoSrc(value)}
 async function sfvPhotoData(file){if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('اختر صورة JPG أو PNG أو WEBP.');if(file.size>6*1024*1024)throw Error('حجم الصورة يجب ألا يتجاوز 6 ميجابايت.');const bmp=await createImageBitmap(file);const scale=Math.min(1,500/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return c.toDataURL('image/jpeg',.75)}
