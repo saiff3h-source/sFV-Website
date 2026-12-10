@@ -1,0 +1,124 @@
+const riyadhDay = () => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit'
+}).format(new Date());
+
+const boundsForDay = day => ({
+  start: new Date(day + 'T00:00:00+03:00').toISOString(),
+  end: new Date(new Date(day + 'T00:00:00+03:00').getTime() + 86400000).toISOString()
+});
+
+async function first(db, sql, ...values) {
+  try { return await db.prepare(sql).bind(...values).first() || {}; }
+  catch (error) { return { unavailable: true, error: String(error?.message || error).slice(0, 120) }; }
+}
+async function all(db, sql, ...values) {
+  try { return (await db.prepare(sql).bind(...values).all()).results || []; }
+  catch (error) { return [{ unavailable: true, error: String(error?.message || error).slice(0, 120) }]; }
+}
+const count = row => Number(row?.n) || 0;
+const statusCounts = rows => Object.fromEntries(rows.filter(x => !x.unavailable).map(x => [String(x.status || x.kind || 'غير محدد'), Number(x.n) || 0]));
+
+async function prepareReport(env, day) {
+  const { start, end } = boundsForDay(day);
+  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS assistant_daily_reports (
+    report_date TEXT PRIMARY KEY,
+    generated_at TEXT NOT NULL,
+    report_json TEXT NOT NULL
+  )`).run();
+
+  const [
+    activeStaff, activeManagers, activeEmployees, departments,
+    newTasks, taskStates, completedTasks, newOrders, orderStates, orderTotals,
+    attendanceStates, leaveRequests, leaveStates, financeRows, financeTotals,
+    activityRows, suggestions, reviews, featureRequests, invoices,
+    payrollPayments, payrollDeductions, newFiles, notifications
+  ] = await Promise.all([
+    first(env.DB, "SELECT COUNT(*) n FROM users WHERE role IN ('manager','assistant_manager','employee') AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations)"),
+    first(env.DB, "SELECT COUNT(*) n FROM users WHERE role IN ('manager','assistant_manager') AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations)"),
+    first(env.DB, "SELECT COUNT(*) n FROM users WHERE role='employee' AND active=1 AND id NOT IN (SELECT user_id FROM staff_terminations)"),
+    all(env.DB, "SELECT name FROM departments ORDER BY name"),
+    first(env.DB, "SELECT COUNT(*) n FROM tasks WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT status,COUNT(*) n FROM tasks GROUP BY status"),
+    first(env.DB, "SELECT COUNT(*) n FROM task_completion_reviews WHERE created_at>=? AND created_at<? AND decision='اعتماد'", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM orders WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT status,COUNT(*) n FROM orders WHERE created_at>=? AND created_at<? GROUP BY status", start, end),
+    first(env.DB, "SELECT COALESCE(SUM(total),0) total FROM orders WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT kind,COUNT(*) n FROM attendance WHERE created_at>=? AND created_at<? GROUP BY kind", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM leave_requests WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT status,COUNT(*) n FROM leave_requests WHERE created_at>=? AND created_at<? GROUP BY status", start, end),
+    all(env.DB, "SELECT kind,COUNT(*) n,COALESCE(SUM(amount),0) amount FROM finance_entries WHERE created_at>=? AND created_at<? GROUP BY kind", start, end),
+    first(env.DB, "SELECT COALESCE(SUM(CASE WHEN kind='إيراد' THEN amount ELSE 0 END),0) income,COALESCE(SUM(CASE WHEN kind='مصروف' THEN amount ELSE 0 END),0) expenses FROM finance_entries WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT a.message,a.created_at,u.name user_name FROM activity a LEFT JOIN users u ON u.id=a.user_id WHERE a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 200", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM suggestions WHERE created_at>=? AND created_at<?", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM staff_reviews WHERE created_at>=? AND created_at<?", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM customer_feature_requests WHERE created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT status,COUNT(*) n,COALESCE(SUM(amount),0) amount FROM invoices WHERE created_at>=? AND created_at<? GROUP BY status", start, end),
+    first(env.DB, "SELECT COUNT(*) n,COALESCE(SUM(amount),0) amount FROM payroll_payments WHERE paid_at>=? AND paid_at<?", start, end),
+    first(env.DB, "SELECT COUNT(*) n,COALESCE(SUM(amount),0) amount FROM payroll_deductions WHERE created_at>=? AND created_at<?", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM employee_files WHERE created_at>=? AND created_at<?", start, end),
+    first(env.DB, "SELECT COUNT(*) n FROM notifications WHERE created_at>=? AND created_at<?", start, end)
+  ]);
+
+  const report = {
+    date: day, timezone: 'Asia/Riyadh', period: '00:00–19:00 Saudi time',
+    generated_at: new Date().toISOString(),
+    company: {
+      active_staff: count(activeStaff), active_managers: count(activeManagers),
+      active_employees: count(activeEmployees),
+      departments: departments.filter(x => !x.unavailable).map(x => x.name)
+    },
+    tasks: {
+      created_today: count(newTasks), completed_and_approved_today: count(completedTasks),
+      current_status_counts: statusCounts(taskStates)
+    },
+    orders: {
+      created_today: count(newOrders), total_value_today: Number(orderTotals?.total) || 0,
+      status_counts_today: statusCounts(orderStates)
+    },
+    attendance: { movements_by_type: statusCounts(attendanceStates) },
+    leaves: { requests_today: count(leaveRequests), status_counts_today: statusCounts(leaveStates) },
+    finance: {
+      income_today: Number(financeTotals?.income) || 0,
+      expenses_today: Number(financeTotals?.expenses) || 0,
+      entries_by_type: financeRows.filter(x => !x.unavailable).map(x => ({
+        type: x.kind, count: Number(x.n) || 0, amount: Number(x.amount) || 0
+      }))
+    },
+    operations: {
+      activity_count: activityRows.filter(x => !x.unavailable).length,
+      activity: activityRows.filter(x => !x.unavailable),
+      suggestions_today: count(suggestions), staff_reviews_today: count(reviews),
+      customer_feature_requests_today: count(featureRequests),
+      invoices_by_status_today: invoices.filter(x => !x.unavailable).map(x => ({
+        status: x.status, count: Number(x.n) || 0, amount: Number(x.amount) || 0
+      })),
+      payroll_payments_today: { count: count(payrollPayments), amount: Number(payrollPayments?.amount) || 0 },
+      payroll_deductions_today: { count: count(payrollDeductions), amount: Number(payrollDeductions?.amount) || 0 },
+      employee_files_added_today: count(newFiles),
+      notifications_created_today: count(notifications)
+    }
+  };
+
+  await env.DB.prepare(`INSERT INTO assistant_daily_reports(report_date,generated_at,report_json)
+    VALUES(?,?,?) ON CONFLICT(report_date) DO UPDATE SET
+    generated_at=excluded.generated_at, report_json=excluded.report_json`)
+    .bind(day, report.generated_at, JSON.stringify(report)).run();
+  return report;
+}
+
+export default {
+  async scheduled(controller, env, ctx) {
+    // Cron: 16:00 UTC = 19:00 Asia/Riyadh, every day.
+    const day = riyadhDay();
+    ctx.waitUntil(prepareReport(env, day).catch(error => {
+      console.error('SFV daily executive report failed:', error?.stack || error);
+      throw error;
+    }));
+  },
+  async fetch(request, env) {
+    if (new URL(request.url).pathname !== '/health') {
+      return new Response('Not found', { status: 404 });
+    }
+    return Response.json({ ok: true, service: 'SFV daily executive reports', schedule: '0 16 * * *', timezone: 'Asia/Riyadh' });
+  }
+};
