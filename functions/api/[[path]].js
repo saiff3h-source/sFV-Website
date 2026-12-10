@@ -671,6 +671,17 @@ export async function onRequest({request,env}) {
    await env.DB.prepare('INSERT INTO owner_guidance(id,owner_id,category,title,details,status,created_at) VALUES(?,?,?,?,?,?,?)').bind(gid,u.id,category,title,details,'اقتراح — غير منفذ',now).run();
    return json({ok:true,id:gid,status:'اقتراح — غير منفذ'});
   }
+  if(route==='assistant-daily-reports'&&method==='GET'){
+   if(u.role!=='owner')return fail('التقارير اليومية الخاصة متاحة لرئيس التنفيذ فقط.',403);
+   try{
+    const rows=await env.DB.prepare('SELECT report_date,generated_at,report_json FROM assistant_daily_reports ORDER BY report_date DESC LIMIT 14').all();
+    const reports=(rows.results||[]).map(row=>{let report={};try{report=JSON.parse(row.report_json||'{}')}catch{}return {...report,date:row.report_date,generated_at:row.generated_at}});
+    return json({reports});
+   }catch(e){
+    console.error('SFV daily reports read failed:',e?.message||e);
+    return json({reports:[],not_ready:true,message:'لم يتم إعداد التقارير المجدولة بعد أو لم يصل أول موعد تشغيل.'});
+   }
+  }
   if(route==='assistant-chat'&&method==='POST'){
    if(u.role!=='owner')return fail('المساعد التنفيذي الخاص متاح لرئيس التنفيذ فقط.',403);
    const b=await body(request);
