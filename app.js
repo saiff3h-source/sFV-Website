@@ -939,8 +939,16 @@ async function sfvPhotoData(file){
    try{source=await createImageBitmap(file)}catch(_){}
   }
   if(!source){
-   const url=URL.createObjectURL(file);release=()=>URL.revokeObjectURL(url);
-   source=await new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('تعذر فتح الصورة. جرّب صورة JPG أو PNG أو WEBP محفوظة على الجهاز.'));img.src=url});
+   const loadImage=src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('تعذر فك ترميز الصورة'));img.src=src});
+   try{
+    const url=URL.createObjectURL(file);release=()=>URL.revokeObjectURL(url);
+    try{source=await loadImage(url)}catch(_){release();release=null;throw _}
+   }catch(_){
+    // Some Android file providers expose a Blob URL that the image decoder cannot read.
+    // Retry through FileReader, which creates a self-contained data URL.
+    const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('تعذر قراءة ملف الصورة من الجهاز.'));reader.readAsDataURL(file)});
+    try{source=await loadImage(dataUrl)}catch(__){throw Error('لم يتمكن المتصفح من قراءة الصورة. افتحها من معرض الصور ثم احفظ نسخة بصيغة JPG أو PNG وحاول مرة أخرى.')}
+   }
   }
   const width=source.width||source.naturalWidth,height=source.height||source.naturalHeight;
   if(!width||!height)throw Error('ملف الصورة لا يحتوي على صورة قابلة للقراءة.');
