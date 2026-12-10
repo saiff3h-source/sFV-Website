@@ -930,7 +930,37 @@ const SFV_AVATAR_FALLBACK='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/
 function sfvSafePhotoSrc(value){const src=String(value||'');return src.length<=500000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(src)?src:SFV_AVATAR_FALLBACK}
 function sfvPhotoDecodeFallback(img){if(!img)return;img.onerror=null;img.src=SFV_AVATAR_FALLBACK}
 function sfvApplyPhoto(img,value){if(!img)return;img.onerror=()=>sfvPhotoDecodeFallback(img);img.src=sfvSafePhotoSrc(value)}
-async function sfvPhotoData(file){if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('اختر صورة JPG أو PNG أو WEBP.');if(file.size>6*1024*1024)throw Error('حجم الصورة يجب ألا يتجاوز 6 ميجابايت.');const bmp=await createImageBitmap(file);const scale=Math.min(1,500/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(bmp.width*scale));c.height=Math.max(1,Math.round(bmp.height*scale));c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close?.();return c.toDataURL('image/jpeg',.75)}
+async function sfvPhotoData(file){
+ if(!file||!/^image\/(jpeg|png|webp)$/i.test(file.type||''))throw Error('اختر صورة JPG أو PNG أو WEBP. إذا كانت الصورة بصيغة أخرى فحوّلها إلى JPG أولاً.');
+ if(file.size>6*1024*1024)throw Error('حجم الصورة يجب ألا يتجاوز 6 ميجابايت.');
+ let source=null,release=null;
+ try{
+  if(typeof createImageBitmap==='function'){
+   try{source=await createImageBitmap(file)}catch(_){}
+  }
+  if(!source){
+   const loadImage=src=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('تعذر فك ترميز الصورة'));img.src=src});
+   try{
+    const url=URL.createObjectURL(file);release=()=>URL.revokeObjectURL(url);
+    try{source=await loadImage(url)}catch(_){release();release=null;throw _}
+   }catch(_){
+    // Some Android file providers expose a Blob URL that the image decoder cannot read.
+    // Retry through FileReader, which creates a self-contained data URL.
+    const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('تعذر قراءة ملف الصورة من الجهاز.'));reader.readAsDataURL(file)});
+    try{source=await loadImage(dataUrl)}catch(__){throw Error('لم يتمكن المتصفح من قراءة الصورة. افتحها من معرض الصور ثم احفظ نسخة بصيغة JPG أو PNG وحاول مرة أخرى.')}
+   }
+  }
+  const width=source.width||source.naturalWidth,height=source.height||source.naturalHeight;
+  if(!width||!height)throw Error('ملف الصورة لا يحتوي على صورة قابلة للقراءة.');
+  const scale=Math.min(1,500/Math.max(width,height)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(width*scale));c.height=Math.max(1,Math.round(height*scale));
+  const ctx=c.getContext('2d');if(!ctx)throw Error('تعذر تجهيز الصورة على هذا الجهاز.');
+  ctx.drawImage(source,0,0,c.width,c.height);
+  const result=c.toDataURL('image/jpeg',.75);
+  if(!result||result==='data:,')throw Error('تعذر تحويل الصورة. اختر صورة أخرى.');
+  return result;
+ }finally{if(source&&typeof source.close==='function')source.close();if(release)release()}
+}
 async function sfvUploadPhoto(){try{const f=$('sfvPhotoFile').files[0];if(!f)throw Error('اختر صورة أولاً.');const image_data=await sfvPhotoData(f);await api('profile-photo',{method:'POST',body:JSON.stringify({image_data})});$('sfvPhotoFile').value='';await refresh();alert('تم تحديث الصورة الشخصية.')}catch(e){alert(e.message)}}
 async function sfvDeleteMyPhoto(){if(!confirm('حذف صورتك الشخصية؟'))return;try{await api('profile-photo',{method:'POST',body:JSON.stringify({action:'remove-self'})});await refresh()}catch(e){alert(e.message)}}
 async function sfvDeleteAllPhotos(){if(me?.role!=='owner')return;if(!confirm('حذف جميع الصور الشخصية نهائياً؟ لن تُحذف الحسابات أو السجلات.'))return;if(!confirm('تأكيد أخير لحذف جميع الصور؟'))return;try{await api('profile-photo',{method:'POST',body:JSON.stringify({action:'remove-all'})});await refresh();alert('تم حذف الصور.')}catch(e){alert(e.message)}}
