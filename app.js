@@ -785,18 +785,34 @@ async function recordSalaryPayment(){
 
 
 /* Restored admin panel handlers that were referenced by the UI but missing. */
+function renderAssistantDailyReports(reports){
+ const box=$('assistantDailyReports');if(!box)return;
+ if(!reports?.length){box.innerHTML='<p class="muted">لم يصل أول تقرير مجدول بعد. سيُحفظ التقرير اليومي تلقائياً عند الساعة 7:00 مساءً بتوقيت السعودية.</p>';return;}
+ box.innerHTML=reports.map(r=>{
+  const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2})+' ر.س';
+  const tasks=r.tasks||{},orders=r.orders||{},attendance=r.attendance?.movements_by_type||{},finance=r.finance||{},ops=r.operations||{};
+  const activity=(ops.activity||[]).slice(0,12).map(x=>'<li>'+esc(x.message||'نشاط')+' · '+esc(x.user_name||'')+'</li>').join('');
+  return '<article class="task"><div class="section-title"><b>تقرير يوم '+esc(r.date||'')+'</b><small>'+esc(formatDate(r.generated_at||''))+'</small></div>'+
+   '<div class="stats"><div class="stat"><b>'+Number(tasks.created_today||0)+'</b><small>مهام أُنشئت</small></div><div class="stat"><b>'+Number(tasks.completed_and_approved_today||0)+'</b><small>مهام اعتمد إنجازها</small></div><div class="stat"><b>'+Number(orders.created_today||0)+'</b><small>طلبات جديدة</small></div></div>'+
+   '<p>الموظفون النشطون: '+Number(r.company?.active_staff||0)+' · المديرون: '+Number(r.company?.active_managers||0)+' · الموظفون: '+Number(r.company?.active_employees||0)+'</p>'+
+   '<p>قيمة الطلبات الجديدة: '+money(orders.total_value_today)+' · الإيرادات: '+money(finance.income_today)+' · المصروفات: '+money(finance.expenses_today)+'</p>'+
+   '<p>الحضور: '+Number(attendance['حضور']||0)+' · الغياب: '+Number(attendance['غياب']||0)+' · الانصراف: '+Number(attendance['انصراف']||0)+'</p>'+
+   '<p>طلبات الإجازة: '+Number(r.leaves?.requests_today||0)+' · الاقتراحات: '+Number(ops.suggestions_today||0)+' · مراجعات الموظفين: '+Number(ops.staff_reviews_today||0)+'</p>'+
+   '<details><summary>تفاصيل حركة اليوم ('+Number(ops.activity_count||0)+')</summary><ul>'+ (activity||'<li>لا توجد حركات مسجلة.</li>') +'</ul><p>حالات الطلبات: '+esc(JSON.stringify(orders.status_counts_today||{}))+'</p><p>حالات المهام الحالية: '+esc(JSON.stringify(tasks.current_status_counts||{}))+'</p></details></article>';
+ }).join('');
+}
 async function refreshAdminAssistant(){
- if(!['owner','deputy_ceo','secret_agent'].includes(me?.role))return;
+ if(me?.role!=='owner')return;
  const status=$('assistantStatus');
- if(me.role!=='owner'){adminAssistantData=null;if(status)status.textContent='المساعد جاهز · البيانات المتاحة محددة حسب صلاحيات رتبتك.';return;}
- if(status)status.textContent='جارٍ تحديث ملخص الإدارة…';
+ if(status)status.textContent='جارٍ تحديث بيانات المساعد والتقارير اليومية…';
  try{
-  const [summary,finance,orders]=await Promise.all([api('owner-summary'),api('finance'),api('orders')]);
-  adminAssistantData={summary,finance,orders:orders.orders||[],loadedAt:new Date().toISOString()};
-  if(status)status.textContent='تم تحديث بيانات المساعد · '+formatDate(adminAssistantData.loadedAt);
+  const [summary,finance,orders,daily]=await Promise.all([api('owner-summary'),api('finance'),api('orders'),api('assistant-daily-reports')]);
+  adminAssistantData={summary,finance,orders:orders.orders||[],dailyReports:daily.reports||[],loadedAt:new Date().toISOString()};
+  renderAssistantDailyReports(adminAssistantData.dailyReports);
+  if(status)status.textContent='تم تحديث بيانات المساعد والتقارير المحفوظة · '+formatDate(adminAssistantData.loadedAt);
  }catch(e){
   if(status)status.textContent='تعذر تحديث بيانات المساعد: '+e.message;
-  sfvReportFault('تحديث بيانات المساعد',e.message,'owner-summary / finance / orders');
+  sfvReportFault('تحديث بيانات المساعد',e.message,'owner-summary / finance / orders / assistant-daily-reports');
  }
 }
 
