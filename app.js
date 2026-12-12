@@ -803,6 +803,11 @@ function renderAssistantDailyReports(reports){
    '<div class="stats"><div class="stat">إيرادات اليوم<b>'+money(finance.income_today)+'</b></div><div class="stat">مصروفات اليوم<b>'+money(finance.expenses_today)+'</b></div><div class="stat">صافي اليوم<b>'+money(finance.net_today)+'</b></div></div>'+
    '<p>الحركات المسجلة: حضور '+Number(attendance['حضور']||0)+' · غياب '+Number(attendance['غياب']||0)+' · انصراف '+Number(attendance['انصراف']||0)+'</p>'+
    '<details><summary>توزيع الموظفين والمديرين حسب القسم وحالة الدوام ('+staff.length+')</summary>'+(staffHtml||'<p class="muted">لا توجد حسابات موظفين نشطة مسجلة.</p>')+'</details>'+
+   '<details><summary>توزيع المهام والتكليفات ('+Number(tasks.assignments_total||0)+')</summary>'+
+   '<p class="muted">عدد المهام لكل منفّذ، مع توضيح الشخص الذي أصدر التكليف ووصف المهمة وحالتها.</p>'+
+   (tasks.assignments_by_person||[]).map(person=>'<div class="task"><b>'+esc(person.person)+'</b><p>إجمالي المهام المسندة: '+Number(person.total||0)+' · أُسندت اليوم: '+Number(person.assigned_today||0)+'</p>'+
+   (tasks.assignments||[]).filter(item=>(item.assignee_id||'unassigned')===person.id).map(item=>'<div class="sfv-activity-item"><b>'+esc(item.title)+'</b><p>المكلِّف: '+esc(item.assigned_by_name)+' · المنفّذ: '+esc(item.assignee_name)+' · الحالة: '+esc(item.status)+'</p>'+(item.description?'<p>'+esc(item.description)+'</p>':'')+'<small>تاريخ التكليف: '+esc(formatDate(item.created_at))+'</small></div>').join('')+'</div>').join('')+
+   ((tasks.assignments||[]).length?((tasks.assignments||[]).some(item=>item.assignee_name==='غير محدد')?'<div class="task"><b>مهام دون منفّذ محدد</b><p>'+(tasks.assignments||[]).filter(item=>item.assignee_name==='غير محدد').length+'</p></div>':''):'<p class="muted">لا توجد مهام مسجلة.</p>')+'</details>'+
    '<p>طلبات الإجازة: '+Number(r.leaves?.requests_today||0)+' · الاقتراحات: '+Number(ops.suggestions_today||0)+' · مراجعات الموظفين: '+Number(ops.staff_reviews_today||0)+'</p>'+
    '<details><summary>تفاصيل حركة اليوم ('+Number(ops.activity_count||0)+')</summary><ul>'+ (activity||'<li>لا توجد حركات مسجلة.</li>') +'</ul><p>حالات الطلبات: '+esc(JSON.stringify(orders.status_counts_today||{}))+'</p><p>حالات المهام الحالية: '+esc(JSON.stringify(tasks.current_status_counts||{}))+'</p></details></article>';
  }).join('');
