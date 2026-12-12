@@ -790,13 +790,19 @@ function renderAssistantDailyReports(reports){
  if(!reports?.length){box.innerHTML='<p class="muted">لم يصل أول تقرير مجدول بعد. سيُحفظ التقرير اليومي تلقائياً عند الساعة 7:00 مساءً بتوقيت السعودية.</p>';return;}
  box.innerHTML=reports.map(r=>{
   const money=n=>Number(n||0).toLocaleString('ar-SA',{maximumFractionDigits:2})+' ر.س';
-  const tasks=r.tasks||{},orders=r.orders||{},attendance=r.attendance?.movements_by_type||{},finance=r.finance||{},ops=r.operations||{};
+  const tasks=r.tasks||{},orders=r.orders||{},attendance=r.attendance?.movements_by_type||{},finance=r.finance||{},ops=r.operations||{},company=r.company||{};
+  const staff=Array.isArray(company.staff_by_department)?company.staff_by_department:[];
+  const groups=new Map();
+  staff.forEach(person=>{const key=person.department||'غير محدد';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(person)});
+  const staffHtml=[...groups.entries()].map(([department,people])=>'<div class="task"><b>'+esc(department)+'</b><p class="muted">عدد الأعضاء: '+people.length+'</p>'+people.map(person=>'<div class="sfv-activity-item"><b>'+esc(person.name||'عضو الفريق')+'</b> · '+esc(roleName(person.role))+' <span class="vs-badge">'+esc(person.attendance_status||'لم يسجل حركة')+'</span>'+(person.attendance_at?' <small>'+esc(formatDate(person.attendance_at))+'</small>':'')+'</div>').join('')+'</div>').join('');
   const activity=(ops.activity||[]).slice(0,12).map(x=>'<li>'+esc(x.message||'نشاط')+' · '+esc(x.user_name||'')+'</li>').join('');
   return '<article class="task"><div class="section-title"><b>تقرير يوم '+esc(r.date||'')+'</b><small>'+esc(formatDate(r.generated_at||''))+'</small></div>'+
-   '<div class="stats"><div class="stat"><b>'+Number(tasks.created_today||0)+'</b><small>مهام أُنشئت</small></div><div class="stat"><b>'+Number(tasks.completed_and_approved_today||0)+'</b><small>مهام اعتمد إنجازها</small></div><div class="stat"><b>'+Number(orders.created_today||0)+'</b><small>طلبات جديدة</small></div></div>'+
-   '<p>الموظفون النشطون: '+Number(r.company?.active_staff||0)+' · المديرون: '+Number(r.company?.active_managers||0)+' · الموظفون: '+Number(r.company?.active_employees||0)+'</p>'+
-   '<p>قيمة الطلبات الجديدة: '+money(orders.total_value_today)+' · الإيرادات: '+money(finance.income_today)+' · المصروفات: '+money(finance.expenses_today)+'</p>'+
-   '<p>الحضور: '+Number(attendance['حضور']||0)+' · الغياب: '+Number(attendance['غياب']||0)+' · الانصراف: '+Number(attendance['انصراف']||0)+'</p>'+
+   '<div class="stats"><div class="stat">زوار اليوم<b>'+Number(r.visitors?.unique_today||0).toLocaleString('ar-SA')+'</b></div><div class="stat">مشتريات مدفوعة اليوم<b>'+Number(orders.paid_purchases_today||0).toLocaleString('ar-SA')+'</b></div><div class="stat">مهام أُنشئت<b>'+Number(tasks.created_today||0)+'</b></div><div class="stat">مهام اعتمد إنجازها<b>'+Number(tasks.completed_and_approved_today||0)+'</b></div></div>'+
+   '<p>الموظفون النشطون: '+Number(company.active_staff||0)+' · المديرون: '+Number(company.active_managers||0)+' · الموظفون: '+Number(company.active_employees||0)+'</p>'+
+   '<p>قيمة المشتريات المدفوعة: '+money(orders.paid_purchase_value_today)+' · قيمة الطلبات الجديدة: '+money(orders.total_value_today)+'</p>'+
+   '<div class="stats"><div class="stat">إيرادات اليوم<b>'+money(finance.income_today)+'</b></div><div class="stat">مصروفات اليوم<b>'+money(finance.expenses_today)+'</b></div><div class="stat">صافي اليوم<b>'+money(finance.net_today)+'</b></div></div>'+
+   '<p>الحركات المسجلة: حضور '+Number(attendance['حضور']||0)+' · غياب '+Number(attendance['غياب']||0)+' · انصراف '+Number(attendance['انصراف']||0)+'</p>'+
+   '<details><summary>توزيع الموظفين والمديرين حسب القسم وحالة الدوام ('+staff.length+')</summary>'+(staffHtml||'<p class="muted">لا توجد حسابات موظفين نشطة مسجلة.</p>')+'</details>'+
    '<p>طلبات الإجازة: '+Number(r.leaves?.requests_today||0)+' · الاقتراحات: '+Number(ops.suggestions_today||0)+' · مراجعات الموظفين: '+Number(ops.staff_reviews_today||0)+'</p>'+
    '<details><summary>تفاصيل حركة اليوم ('+Number(ops.activity_count||0)+')</summary><ul>'+ (activity||'<li>لا توجد حركات مسجلة.</li>') +'</ul><p>حالات الطلبات: '+esc(JSON.stringify(orders.status_counts_today||{}))+'</p><p>حالات المهام الحالية: '+esc(JSON.stringify(tasks.current_status_counts||{}))+'</p></details></article>';
  }).join('');
