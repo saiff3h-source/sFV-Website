@@ -59,12 +59,25 @@ async function prepareReport(env, day) {
     first(env.DB, "SELECT COUNT(*) n FROM notifications WHERE created_at>=? AND created_at<?", start, end)
   ]);
 
+  const [visitorToday, paidPurchases, staffAttendance] = await Promise.all([
+    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE event_type='view' AND day_key=?", day),
+    first(env.DB, "SELECT COUNT(DISTINCT customer_phone) n,COALESCE(SUM(total),0) total FROM orders WHERE created_at>=? AND created_at<? AND status IN ('مدفوع','paid')", start, end),
+    all(env.DB, `SELECT u.id,u.name,u.role,d.name department_name,
+      (SELECT a.kind FROM attendance a WHERE a.user_id=u.id AND a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 1) attendance_kind,
+      (SELECT a.created_at FROM attendance a WHERE a.user_id=u.id AND a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 1) attendance_at
+      FROM users u LEFT JOIN departments d ON d.id=u.department_id
+      WHERE u.active=1 AND u.role IN ('deputy_ceo','manager','assistant_manager','employee')
+      AND u.id NOT IN (SELECT user_id FROM staff_terminations)
+      ORDER BY COALESCE(d.name,'غير محدد'),CASE u.role WHEN 'deputy_ceo' THEN 0 WHEN 'manager' THEN 1 WHEN 'assistant_manager' THEN 2 ELSE 3 END,u.name`, start, end, start, end)
+  ]);
+
   const report = {
     date: day, timezone: 'Asia/Riyadh', period: '00:00–19:00 Saudi time',
     generated_at: new Date().toISOString(),
     company: {
       active_staff: count(activeStaff), active_managers: count(activeManagers),
       active_employees: count(activeEmployees),
+      staff_by_department: staffAttendance.filter(x => !x.unavailable).map(x => ({id:x.id,name:x.name,role:x.role,department:x.department_name||'غير محدد',attendance_status:x.attendance_kind==='حضور'?'حاضر':x.attendance_kind==='انصراف'?'انصرف':x.attendance_kind==='غياب'?'غائب':'لم يسجل حركة',attendance_at:x.attendance_at||null})),
       departments: departments.filter(x => !x.unavailable).map(x => x.name)
     },
     tasks: {
@@ -73,13 +86,16 @@ async function prepareReport(env, day) {
     },
     orders: {
       created_today: count(newOrders), total_value_today: Number(orderTotals?.total) || 0,
+      paid_purchases_today: count(paidPurchases), paid_purchase_value_today: Number(paidPurchases?.total)||0,
       status_counts_today: statusCounts(orderStates)
     },
     attendance: { movements_by_type: statusCounts(attendanceStates) },
     leaves: { requests_today: count(leaveRequests), status_counts_today: statusCounts(leaveStates) },
+    visitors: { unique_today: count(visitorToday) },
     finance: {
       income_today: Number(financeTotals?.income) || 0,
       expenses_today: Number(financeTotals?.expenses) || 0,
+      net_today: (Number(financeTotals?.income)||0)-(Number(financeTotals?.expenses)||0),
       entries_by_type: financeRows.filter(x => !x.unavailable).map(x => ({
         type: x.kind, count: Number(x.n) || 0, amount: Number(x.amount) || 0
       }))
