@@ -1,3 +1,4 @@
+import { prepareReport } from '../../workers/daily-executive-report.js';
 import {json,fail,hashPassword,checkPassword,sessionUser,cookie,log,id,canManageStaff} from '../_lib/core.js';
 const body=async r=>{try{const raw=await r.text();if(new TextEncoder().encode(raw).length>1200000)return {};return JSON.parse(raw)}catch{return {}}};
 const rateBlocked=async(env,key,max,windowMs)=>{const row=await env.DB.prepare('SELECT count,window_started FROM security_rate_limits WHERE rate_key=?').bind(key).first();return !!row&&Date.now()-Number(row.window_started)<windowMs&&Number(row.count)>=max};
@@ -671,8 +672,18 @@ export async function onRequest({request,env}) {
    await env.DB.prepare('INSERT INTO owner_guidance(id,owner_id,category,title,details,status,created_at) VALUES(?,?,?,?,?,?,?)').bind(gid,u.id,category,title,details,'اقتراح — غير منفذ',now).run();
    return json({ok:true,id:gid,status:'اقتراح — غير منفذ'});
   }
-  if(route==='assistant-daily-reports'&&method==='GET'){
+  if(route==='assistant-daily-reports'&&['GET','POST'].includes(method)){
    if(u.role!=='owner')return fail('التقارير اليومية الخاصة متاحة لرئيس التنفيذ فقط.',403);
+   if(method==='POST'){
+    try{
+     const report=await prepareReport(env,riyadhDay());
+     await log(env,u.id,'إنشاء التقرير التنفيذي اليومي يدوياً');
+     return json({ok:true,report,message:'تم إنشاء التقرير وحفظه في الأرشيف.'});
+    }catch(e){
+     console.error('SFV manual daily report generation failed:',e?.stack||e);
+     return fail('تعذر إنشاء التقرير الآن. لم يتم تأكيد حفظه؛ راجع سجلات النظام.',500);
+    }
+   }
    try{
     const rows=await env.DB.prepare('SELECT report_date,generated_at,report_json FROM assistant_daily_reports ORDER BY report_date DESC').all();
     const reports=(rows.results||[]).map(row=>{let report={};try{report=JSON.parse(row.report_json||'{}')}catch{}return {...report,date:row.report_date,generated_at:row.generated_at}});
