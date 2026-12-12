@@ -59,7 +59,7 @@ export async function prepareReport(env, day) {
     first(env.DB, "SELECT COUNT(*) n FROM notifications WHERE created_at>=? AND created_at<?", start, end)
   ]);
 
-  const [visitorToday, paidPurchases, staffAttendance] = await Promise.all([
+  const [visitorToday, paidPurchases, staffAttendance, taskAssignments] = await Promise.all([
     first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE event_type='view' AND day_key=?", day),
     first(env.DB, "SELECT COUNT(DISTINCT customer_phone) n,COALESCE(SUM(total),0) total FROM orders WHERE created_at>=? AND created_at<? AND status IN ('مدفوع','paid')", start, end),
     all(env.DB, `SELECT u.id,u.name,u.role,d.name department_name,
@@ -68,8 +68,23 @@ export async function prepareReport(env, day) {
       FROM users u LEFT JOIN departments d ON d.id=u.department_id
       WHERE u.active=1 AND u.role IN ('deputy_ceo','manager','assistant_manager','employee')
       AND u.id NOT IN (SELECT user_id FROM staff_terminations)
-      ORDER BY COALESCE(d.name,'غير محدد'),CASE u.role WHEN 'deputy_ceo' THEN 0 WHEN 'manager' THEN 1 WHEN 'assistant_manager' THEN 2 ELSE 3 END,u.name`, start, end, start, end)
+      ORDER BY COALESCE(d.name,'غير محدد'),CASE u.role WHEN 'deputy_ceo' THEN 0 WHEN 'manager' THEN 1 WHEN 'assistant_manager' THEN 2 ELSE 3 END,u.name`, start, end, start, end),
+    all(env.DB, `SELECT t.id,t.title,t.description,t.status,t.created_at,
+      assignee.name assignee_name,assigner.name assigned_by_name
+      FROM tasks t
+      LEFT JOIN users assignee ON assignee.id=t.assignee_id
+      LEFT JOIN users assigner ON assigner.id=t.assigned_by
+      ORDER BY t.created_at DESC`)
   ]);
+
+  const assignmentGroups = new Map();
+  for (const task of taskAssignments.filter(x => !x.unavailable)) {
+    const person = task.assignee_name || 'غير محدد';
+    if (!assignmentGroups.has(person)) assignmentGroups.set(person, { person, total: 0, assigned_today: 0 });
+    const group = assignmentGroups.get(person);
+    group.total++;
+    if (task.created_at >= start && task.created_at < end) group.assigned_today++;
+  }
 
   const report = {
     date: day, timezone: 'Asia/Riyadh', period: '00:00–19:00 Saudi time',
@@ -82,7 +97,15 @@ export async function prepareReport(env, day) {
     },
     tasks: {
       created_today: count(newTasks), completed_and_approved_today: count(completedTasks),
-      current_status_counts: statusCounts(taskStates)
+      current_status_counts: statusCounts(taskStates),
+      assignments_total: taskAssignments.filter(x => !x.unavailable).length,
+      assignments_by_person: [...assignmentGroups.values()].sort((a,b) => b.total-a.total || a.person.localeCompare(b.person, 'ar')),
+      assignments: taskAssignments.filter(x => !x.unavailable).map(x => ({
+        id:x.id, title:x.title || 'مهمة دون عنوان', description:x.description || '',
+        status:x.status || 'غير محدد', created_at:x.created_at || null,
+        assignee_name:x.assignee_name || 'غير محدد',
+        assigned_by_name:x.assigned_by_name || 'غير مسجل'
+      }))
     },
     orders: {
       created_today: count(newOrders), total_value_today: Number(orderTotals?.total) || 0,
