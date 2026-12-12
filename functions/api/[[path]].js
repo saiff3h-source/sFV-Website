@@ -674,7 +674,7 @@ export async function onRequest({request,env}) {
   if(route==='assistant-daily-reports'&&method==='GET'){
    if(u.role!=='owner')return fail('التقارير اليومية الخاصة متاحة لرئيس التنفيذ فقط.',403);
    try{
-    const rows=await env.DB.prepare('SELECT report_date,generated_at,report_json FROM assistant_daily_reports ORDER BY report_date DESC LIMIT 14').all();
+    const rows=await env.DB.prepare('SELECT report_date,generated_at,report_json FROM assistant_daily_reports ORDER BY report_date DESC').all();
     const reports=(rows.results||[]).map(row=>{let report={};try{report=JSON.parse(row.report_json||'{}')}catch{}return {...report,date:row.report_date,generated_at:row.generated_at}});
     return json({reports});
    }catch(e){
