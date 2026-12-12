@@ -1,6 +1,7 @@
 name = "sfv-daily-executive-report"
 main = "workers/daily-executive-report.js"
 compatibility_date = "2026-11-28"
+account_id = "3d40352f197849edbec0a2cd2a6a1222"
 
 [triggers]
 crons = ["0 16 * * *"]
