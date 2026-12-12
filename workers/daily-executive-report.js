@@ -18,7 +18,7 @@ async function all(db, sql, ...values) {
 const count = row => Number(row?.n) || 0;
 const statusCounts = rows => Object.fromEntries(rows.filter(x => !x.unavailable).map(x => [String(x.status || x.kind || 'غير محدد'), Number(x.n) || 0]));
 
-async function prepareReport(env, day) {
+export async function prepareReport(env, day) {
   const { start, end } = boundsForDay(day);
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS assistant_daily_reports (
     report_date TEXT PRIMARY KEY,

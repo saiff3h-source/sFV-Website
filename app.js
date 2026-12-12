@@ -807,6 +807,23 @@ function renderAssistantDailyReports(reports){
    '<details><summary>تفاصيل حركة اليوم ('+Number(ops.activity_count||0)+')</summary><ul>'+ (activity||'<li>لا توجد حركات مسجلة.</li>') +'</ul><p>حالات الطلبات: '+esc(JSON.stringify(orders.status_counts_today||{}))+'</p><p>حالات المهام الحالية: '+esc(JSON.stringify(tasks.current_status_counts||{}))+'</p></details></article>';
  }).join('');
 }
+async function generateAssistantDailyReport(){
+ if(me?.role!=='owner')return;
+ const button=$('generateDailyReportButton'),status=$('assistantStatus');
+ if(button){button.disabled=true;button.textContent='جارٍ إنشاء التقرير…';}
+ if(status)status.textContent='يجمع النظام بيانات اليوم ويحفظ التقرير في الأرشيف…';
+ try{
+  const result=await api('assistant-daily-reports',{method:'POST',body:JSON.stringify({})});
+  await refreshAdminAssistant();
+  if(status)status.textContent=result.message||'تم إنشاء التقرير وحفظه في الأرشيف.';
+  const archive=$('reportArchive');
+  if(archive&&!archive.classList.contains('hidden'))archive.scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){
+  if(status)status.textContent='تعذر إنشاء التقرير: '+e.message;
+ }finally{
+  if(button){button.disabled=false;button.textContent='إنشاء التقرير الآن';}
+ }
+}
 async function refreshAdminAssistant(){
  if(me?.role!=='owner')return;
  const status=$('assistantStatus');
