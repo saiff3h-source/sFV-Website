@@ -34,6 +34,30 @@
    .sfv-metric-card b{display:block;margin-top:8px;color:#f4d58c;font-size:22px;overflow-wrap:anywhere}
    .sfv-metric-icon{float:left;color:#e5c477;font-size:20px}
 
+   .sfv-analytics-board{margin:14px 0;padding:16px;border:1px solid #294b59;border-radius:17px;background:linear-gradient(145deg,#0e1c29,#142b36 60%,#10232b);color:#edf6f7;box-shadow:0 14px 38px #0005}
+   .sfv-analytics-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+   .sfv-analytics-head h3{margin:0;color:#7bd7e4;font-size:18px}
+   .sfv-analytics-head small,.sfv-analytics-foot{color:#a8bdc5;font-size:11px}
+   .sfv-live-mark{padding:6px 9px;border:1px solid #2e827f;border-radius:20px;color:#7de1ca;font-size:10px;white-space:nowrap}
+   .sfv-analytics-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+   .sfv-analytics-kpi{position:relative;overflow:hidden;min-height:108px;padding:12px;border:1px solid #365666;border-radius:12px;background:linear-gradient(145deg,#203d4d,#172b38)}
+   .sfv-analytics-kpi small,.sfv-analytics-kpi span{display:block;color:#b8cbd2;font-size:11px}
+   .sfv-analytics-kpi strong{display:block;margin:9px 0 5px;color:#f4d58c;font-size:22px;overflow-wrap:anywhere}
+   .sfv-analytics-kpi span{font-size:10px}
+   .sfv-kpi-spark{position:absolute;bottom:0;left:10px;width:65px;height:20px;border-top:2px solid #29c6bd;transform:skewY(-12deg);opacity:.75}
+   .sfv-kpi-spark-1{border-color:#36a9e8;transform:skewY(10deg)}.sfv-kpi-spark-2{border-color:#d8b75d;transform:skewY(-5deg)}.sfv-kpi-spark-3{border-color:#57d5ad;transform:skewY(14deg)}
+   .sfv-analytics-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+   .sfv-analytics-chart{min-width:0;padding:13px;border:1px solid #36515e;border-radius:13px;background:linear-gradient(145deg,#1b303c,#142630)}
+   .sfv-analytics-chart h4{margin:0 0 12px;color:#d7e8ed;font-size:13px}
+   .sfv-chart-bars{display:grid;gap:11px}
+   .sfv-chart-row{display:grid;grid-template-columns:minmax(70px,.8fr) minmax(35px,2fr) 25px;align-items:center;gap:7px;font-size:10px;color:#c1d2d8}
+   .sfv-chart-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+   .sfv-chart-row>div{height:9px;overflow:hidden;border-radius:10px;background:#293f4a}
+   .sfv-chart-row i{display:block;height:100%;border-radius:10px;background:linear-gradient(90deg,#28b7c8,#58d6b1);min-width:0}
+   .sfv-chart-row b{color:#f1d58d;text-align:left}
+   .sfv-chart-empty{font-size:12px;color:#9fb1ba}
+   .sfv-analytics-foot{margin:12px 0 0}
+   @media(max-width:700px){.sfv-analytics-board{padding:10px}.sfv-analytics-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.sfv-analytics-kpi{min-height:95px;padding:9px}.sfv-analytics-kpi strong{font-size:18px}.sfv-analytics-charts{grid-template-columns:1fr}.sfv-analytics-head h3{font-size:14px}}
    .sfv-metric-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;min-height:132px;perspective:600px}
    .sfv-metric-shape{width:70px;height:70px;display:grid;place-items:center;position:relative;transform-style:preserve-3d;animation:sfvMetricFloat 4.8s ease-in-out infinite}
    .sfv-metric-shape:before{content:'';position:absolute;inset:6px;border:1px solid #f0d58e;background:linear-gradient(145deg,#d6b66b55,#2b829066);box-shadow:inset 0 0 18px #d6b66b33,0 0 20px #d6b66b22}
@@ -126,58 +150,57 @@
  function metricCards(panel){
   const d=typeof data!=='undefined'&&data&&typeof data==='object'?data:{};
   const person=currentPerson(),role=me?.role||person.role||'employee';
+  const panelId=panel?.id||'';
   const title=(panelTitle(panel)+' '+(person.department_name||'')).toLowerCase();
+  const areaKey=['prices','ads','marketing'].includes(panelId)?'ads':['miceAdmin','mice','futureShopping'].includes(panelId)?'mice':null;
+  const areaName=areaKey==='ads'?'منطقة الإعلانات':areaKey==='mice'?'منطقة تسوق للمستقبل':'منطقة العمل داخل الشركة';
+  if(areaKey&&typeof areaClientCan==='function'&&!areaClientCan(areaKey,'view')){
+   return '<section class="sfv-analytics-board"><h3>لوحة مؤشرات المنطقة</h3><p>لا تملك صلاحية عرض مؤشرات هذه المنطقة.</p></section>';
+  }
   const allStaff=Array.isArray(d.staff)?d.staff:[];
   const allTasks=Array.isArray(d.tasks)?d.tasks:[];
-  const sameDepartment=(x)=>(
-   (person.department_id&&x.department_id===person.department_id)||
-   (person.department_name&&x.department_name===person.department_name)
-  );
-  const owner=role==='owner',executive=['owner','deputy_ceo'].includes(role);
-  const departmentManager=['manager'].includes(role);
-  const scopedStaff=owner||role==='deputy_ceo'?allStaff:
-   departmentManager?allStaff.filter(sameDepartment):[];
-  const scopedTasks=owner||role==='deputy_ceo'?allTasks:
-   departmentManager?allTasks.filter(t=>sameDepartment(t)||t.department_id===person.department_id):
-   allTasks.filter(t=>String(t.assignee_id)===String(me?.id));
+  const sameDepartment=x=>(person.department_id&&String(x.department_id)===String(person.department_id))||(person.department_name&&x.department_name===person.department_name);
+  const owner=role==='owner',deputy=role==='deputy_ceo',manager=['manager','deputy_manager','assistant_manager'].includes(role);
+  const scopedStaff=owner||deputy?allStaff:manager?allStaff.filter(sameDepartment):[];
+  const scopedTasks=owner||deputy?allTasks:manager?allTasks.filter(sameDepartment):allTasks.filter(t=>String(t.assignee_id)===String(me?.id));
   const activeStaff=scopedStaff.filter(s=>s.active!==false&&!s.terminated_at);
-  const done=scopedTasks.filter(t=>t.status==='مكتملة'||/completed|done/i.test(String(t.status||'')));
+  const done=scopedTasks.filter(t=>['مكتملة','مكتمل'].includes(t.status)||/completed|done/i.test(String(t.status||'')));
+  const waiting=scopedTasks.filter(t=>String(t.status||'').includes('انتظار')||/pending|approval/i.test(String(t.status||'')));
   const cancelled=scopedTasks.filter(t=>t.status==='ملغاة'||/cancel/i.test(String(t.status||'')));
-  const inProgress=scopedTasks.filter(t=>!done.includes(t)&&!cancelled.includes(t));
+  const inProgress=scopedTasks.filter(t=>!done.includes(t)&&!waiting.includes(t)&&!cancelled.includes(t));
+  const money=n=>n==null?'غير متاح':new Intl.NumberFormat('ar-SA',{maximumFractionDigits:0}).format(Number(n))+' ر.س';
   const cards=[];
-  const add=(label,value,shape)=>cards.push({label,value,shape});
-  if(/إيراد|ايراد|مالية|حساب|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(title)){
-   if(owner){
-    const totals=metricSources.finance?.totals||{};
-    add('عدد الإيرادات',Array.isArray(metricSources.finance?.entries)?String(metricSources.finance.entries.filter(x=>x.kind==='إيراد').length):'غير متاح','sphere');
-    add('إجمالي الإيرادات',totals.income!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.income))+' ر.س':'غير متاح','diamond');
-    add('عدد المصروفات',Array.isArray(metricSources.finance?.entries)?String(metricSources.finance.entries.filter(x=>x.kind==='مصروف').length):'غير متاح','cube');
-    add('إجمالي المصروفات',totals.expenses!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.expenses))+' ر.س':'غير متاح','prism');
-    add('الفواتير',Array.isArray(metricSources.invoices?.invoices)?String(metricSources.invoices.invoices.length):'غير متاح','ring');
-    add('الرصيد المالي',totals.current_balance!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.current_balance))+' ر.س':'غير متاح','sphere');
-   }else add('المؤشرات المالية','غير متاح','diamond');
+  const add=(label,value,sub='')=>cards.push({label,value,sub});
+  if(/مال|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(title)){
+   const totals=metricSources.finance?.totals||{};
+   const entries=Array.isArray(metricSources.finance?.entries)?metricSources.finance.entries:null;
+   add('إجمالي الإيرادات',owner?money(totals.income):'غير متاح','الإيرادات المسجلة');
+   add('إجمالي المصروفات',owner?money(totals.expenses):'غير متاح','المصروفات المسجلة');
+   add('عدد القيود',owner&&entries?String(entries.length):'غير متاح','السجلات المالية');
+   add('الفواتير',owner&&Array.isArray(metricSources.invoices?.invoices)?String(metricSources.invoices.invoices.length):'غير متاح','الفواتير المسجلة');
   }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(title)){
-   const orders=Array.isArray(metricSources.orders?.orders)?metricSources.orders.orders:[];
-   const completed=orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status));
-   add('عدد المبيعات',owner?String(completed.length):'غير متاح','cube');
-   add('قيمة الطلبات المسجلة',owner&&metricSources.summary?.order_total!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(metricSources.summary.order_total))+' ر.س':'غير متاح','diamond');
-   add('الطلبات',owner?String(orders.length):'غير متاح','sphere');
-   add('المنتجات','غير متاح','prism');
-   add('المرتجعات','غير متاح','ring');
+   const orders=Array.isArray(metricSources.orders?.orders)?metricSources.orders.orders:null;
+   const completed=orders?.filter(x=>['مكتمل','تم التسليم'].includes(x.status))||[];
+   add('عدد المبيعات',owner&&orders?String(completed.length):'غير متاح','الطلبات المكتملة');
+   add('الطلبات',owner&&orders?String(orders.length):'غير متاح','كل الطلبات المسجلة');
+   add('قيمة الطلبات',owner?money(metricSources.summary?.order_total):'غير متاح','حسب ملخص الطلبات');
+   add('المنتجات','غير متاح','لا يوجد مصدر مؤكد في البيانات الحالية');
   }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(title)){
-   add('الحملات الإعلانية','غير متاح','prism');
-   add('طلبات الإعلان','غير متاح','cube');
-   add('المحتوى المنشور','غير متاح','diamond');
-   add('الزيارات','غير متاح','sphere');
+   add('الحملات الإعلانية','غير متاح','لا يوجد مصدر مؤكد');
+   add('طلبات الإعلان','غير متاح','لا يوجد مصدر مؤكد');
+   add('المحتوى المنشور','غير متاح','لا يوجد مصدر مؤكد');
+   add('الزيارات','غير متاح','لا يوجد مصدر مؤكد');
   }else{
-   add('الموظفون النشطون',owner||role==='deputy_ceo'||departmentManager?String(activeStaff.length):'غير متاح','sphere');
-   add('إجمالي المهام',String(scopedTasks.length),'cube');
-   add('المهام المكتملة',String(done.length),'diamond');
-   add('المهام قيد التنفيذ',String(inProgress.length),'prism');
-   if(owner||role==='deputy_ceo'||departmentManager)add('موظفو القسم',String(activeStaff.length),'ring');
+   add('الموظفون النشطون',owner||deputy||manager?String(activeStaff.length):'غير متاح','ضمن نطاق صلاحيتك');
+   add('إجمالي المهام',String(scopedTasks.length),'المهام المسموح بعرضها');
+   add('المهام المكتملة',String(done.length),'');
+   add('قيد التنفيذ',String(inProgress.length),'');
   }
-  const shapeNames=['sphere','cube','diamond','prism','ring'];
-  return '<div class="sfv-metric-board"><div class="sfv-metric-heading"><span>المجسمات والمؤشرات — '+escText(panelTitle(panel))+'</span><small>تُعرض البيانات المسموح بها والمتاحة فقط</small></div><div class="sfv-metric-grid">'+cards.map((x,i)=>'<article class="sfv-metric-card sfv-metric-'+(shapeNames.includes(x.shape)?x.shape:'sphere')+'"><div class="sfv-metric-shape" aria-hidden="true"><span>'+escText(x.value)+'</span></div><small>'+escText(x.label)+'</small></article>').join('')+'</div></div>';
+  const max=Math.max(1,done.length,inProgress.length,waiting.length,cancelled.length);
+  const bars=[['مكتملة',done.length],['قيد التنفيذ',inProgress.length],['بانتظار الاعتماد',waiting.length],['ملغاة',cancelled.length]];
+  const staffRows=(owner||deputy||manager)?activeStaff.slice(0,6).map(s=>({name:s.name||'موظف',count:scopedTasks.filter(t=>String(t.assignee_id)===String(s.id)).length})).filter(x=>x.count>0):[];
+  const staffMax=Math.max(1,...staffRows.map(x=>x.count));
+  return '<section class="sfv-analytics-board"><header class="sfv-analytics-head"><div><h3>'+escText(areaName)+' · '+escText(panelTitle(panel))+'</h3><small>'+escText(person.department_name||'كل الأقسام')+' — '+escText(typeof roleName==='function'?roleName(role):role)+'</small></div><span class="sfv-live-mark">بيانات حسب الصلاحية</span></header><div class="sfv-analytics-kpis">'+cards.map((x,i)=>'<article class="sfv-analytics-kpi"><small>'+escText(x.label)+'</small><strong>'+escText(x.value)+'</strong><span>'+escText(x.sub)+'</span><i class="sfv-kpi-spark sfv-kpi-spark-'+i+'"></i></article>').join('')+'</div><div class="sfv-analytics-charts"><article class="sfv-analytics-chart"><h4>توزيع حالة المهام</h4><div class="sfv-chart-bars">'+bars.map((x,i)=>'<div class="sfv-chart-row"><span>'+x[0]+'</span><div><i style="width:'+Math.round(x[1]/max*100)+'%"></i></div><b>'+x[1]+'</b></div>').join('')+'</div></article><article class="sfv-analytics-chart"><h4>المهام حسب الموظف</h4>'+(staffRows.length?'<div class="sfv-chart-bars">'+staffRows.map(x=>'<div class="sfv-chart-row"><span>'+escText(x.name)+'</span><div><i style="width:'+Math.round(x.count/staffMax*100)+'%"></i></div><b>'+x.count+'</b></div>').join('')+'</div>':'<p class="sfv-chart-empty">لا تتوفر بيانات موظفين ضمن نطاق صلاحيتك.</p>')+'</article></div><p class="sfv-analytics-foot">تُعرض الأرقام من بيانات SFV المتاحة فقط. أي مؤشر لا يتوفر له مصدر موثوق يظهر «غير متاح».</p></section>';
  }
  async function loadMetricSources(){
   if(me?.role!=='owner')return;
