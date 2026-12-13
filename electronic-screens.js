@@ -149,18 +149,11 @@
  }
  function metricCards(panel){
   const d=typeof data!=='undefined'&&data&&typeof data==='object'?data:{};
-  const person=currentPerson(),role=me?.role||person.role||'employee';
-  const panelId=panel?.id||'';
-  const title=(panelTitle(panel)+' '+(person.department_name||'')).toLowerCase();
-  const areaKey=['prices','ads','marketing'].includes(panelId)?'ads':['miceAdmin','mice','futureShopping'].includes(panelId)?'mice':null;
-  const areaName=areaKey==='ads'?'منطقة الإعلانات':areaKey==='mice'?'منطقة تسوق للمستقبل':'منطقة العمل داخل الشركة';
-  if(areaKey&&typeof areaClientCan==='function'&&!areaClientCan(areaKey,'view')){
-   return '<section class="sfv-analytics-board"><h3>لوحة مؤشرات المنطقة</h3><p>لا تملك صلاحية عرض مؤشرات هذه المنطقة.</p></section>';
-  }
-  const allStaff=Array.isArray(d.staff)?d.staff:[];
-  const allTasks=Array.isArray(d.tasks)?d.tasks:[];
-  const sameDepartment=x=>(person.department_id&&String(x.department_id)===String(person.department_id))||(person.department_name&&x.department_name===person.department_name);
+  const person=currentPerson(),role=me?.role||person.role||'employee',id=panel?.id||'';
+  const title=panelTitle(panel),context=(title+' '+(person.department_name||'')).toLowerCase();
   const owner=role==='owner',deputy=role==='deputy_ceo',manager=['manager','deputy_manager','assistant_manager'].includes(role);
+  const allStaff=Array.isArray(d.staff)?d.staff:[],allTasks=Array.isArray(d.tasks)?d.tasks:[];
+  const sameDepartment=x=>(person.department_id&&String(x.department_id)===String(person.department_id))||(person.department_name&&x.department_name===person.department_name);
   const scopedStaff=owner||deputy?allStaff:manager?allStaff.filter(sameDepartment):[];
   const scopedTasks=owner||deputy?allTasks:manager?allTasks.filter(sameDepartment):allTasks.filter(t=>String(t.assignee_id)===String(me?.id));
   const activeStaff=scopedStaff.filter(s=>s.active!==false&&!s.terminated_at);
@@ -169,38 +162,78 @@
   const cancelled=scopedTasks.filter(t=>t.status==='ملغاة'||/cancel/i.test(String(t.status||'')));
   const inProgress=scopedTasks.filter(t=>!done.includes(t)&&!waiting.includes(t)&&!cancelled.includes(t));
   const money=n=>n==null?'غير متاح':new Intl.NumberFormat('ar-SA',{maximumFractionDigits:0}).format(Number(n))+' ر.س';
-  const cards=[];
-  const add=(label,value,sub='')=>cards.push({label,value,sub});
-  if(/مال|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(title)){
-   const totals=metricSources.finance?.totals||{};
-   const entries=Array.isArray(metricSources.finance?.entries)?metricSources.finance.entries:null;
+  const cards=[],add=(label,value,sub='')=>cards.push({label,value,sub});
+  let kind='general',areaName='منطقة العمل داخل الشركة',chartTitle='مؤشرات القسم',chartMarkup='';
+  const taskRows=[['مكتملة',done.length],['قيد التنفيذ',inProgress.length],['بانتظار الاعتماد',waiting.length],['ملغاة',cancelled.length]];
+  const bars=(heading,rows)=>'<article class="sfv-analytics-chart"><h4>'+heading+'</h4><div class="sfv-chart-bars">'+rows.map(x=>{const max=Math.max(1,...rows.map(y=>y[1]));return '<div class="sfv-chart-row"><span>'+escText(x[0])+'</span><div><i style="width:'+Math.round(x[1]/max*100)+'%"></i></div><b>'+x[1]+'</b></div>'}).join('')+'</div></article>';
+  const unavailable=(heading,description)=>'<article class="sfv-analytics-chart"><h4>'+heading+'</h4><p class="sfv-chart-empty">'+description+'</p></article>';
+  if(['finance','accounts','invoices','businessAnalytics'].includes(id)||/مالية|محاسب|فاتور|خزنة|أرباح|توقعات/.test(context)){
+   kind='finance';areaName='المنطقة المالية';chartTitle='التدفق المالي';
+   const totals=metricSources.finance?.totals||{},entries=Array.isArray(metricSources.finance?.entries)?metricSources.finance.entries:null;
    add('إجمالي الإيرادات',owner?money(totals.income):'غير متاح','الإيرادات المسجلة');
    add('إجمالي المصروفات',owner?money(totals.expenses):'غير متاح','المصروفات المسجلة');
    add('عدد القيود',owner&&entries?String(entries.length):'غير متاح','السجلات المالية');
    add('الفواتير',owner&&Array.isArray(metricSources.invoices?.invoices)?String(metricSources.invoices.invoices.length):'غير متاح','الفواتير المسجلة');
-  }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(title)){
+   chartMarkup=owner?bars('ملخص الإيرادات والمصروفات',[['الإيرادات',Number(totals.income)||0],['المصروفات',Number(totals.expenses)||0]]):unavailable('التدفق المالي','البيانات المالية لا تظهر إلا لرئيس التنفيذ.');
+   chartMarkup+=unavailable('حركة الفواتير','تفاصيل الفواتير تخضع لصلاحيات الخزنة والفواتير.');
+  }else if(['staff','staffMonitor','secretStaff','attendance','leaves','files'].includes(id)||/موظف|حضور|انصراف|إجاز|ملفات الموظفين/.test(context)){
+   kind='people';areaName='منطقة شؤون الموظفين';chartTitle='القوى العاملة والحضور';
+   add('الموظفون النشطون',owner||deputy||manager?String(activeStaff.length):'غير متاح','ضمن نطاق القسم المصرح');
+   add('الموظفون الظاهرون',owner||deputy||manager?String(scopedStaff.length):'غير متاح','حسب الرتبة');
+   const attendance=Array.isArray(d.attendance)?d.attendance:null,leaves=Array.isArray(d.leaves)?d.leaves:null;
+   add('سجلات الحضور',attendance?String(attendance.length):'غير متاح','سجلات متاحة');
+   add('طلبات الإجازة',leaves?String(leaves.length):'غير متاح','طلبات متاحة');
+   chartMarkup=attendance?bars('حالة سجلات الحضور',[['مسجلة',attendance.length]]):unavailable('الحضور والانصراف','لا يتوفر مصدر حضور مؤكد في البيانات المحملة.');
+   chartMarkup+=leaves?bars('طلبات الإجازة',[['طلبات',leaves.length]]):unavailable('الإجازات','لا تتوفر بيانات الإجازات في مصدر الشاشة الحالي.');
+  }else if(['tasks','ownerGuidance','reports','audit','roleLab'].includes(id)||/مهام|تقارير|رقابة|توجيه|صلاحيات|تدقيق/.test(context)){
+   kind='tasks';areaName='منطقة الإدارة والتنفيذ';chartTitle='متابعة التكليف والإنجاز';
+   add('إجمالي المهام',String(scopedTasks.length),'المهام ضمن نطاقك');
+   add('المهام المكتملة',String(done.length),'');
+   add('قيد التنفيذ',String(inProgress.length),'');
+   add('بانتظار الاعتماد',String(waiting.length),'');
+   chartMarkup=bars('مسار إنجاز المهام',taskRows);
+   const assigned=owner||deputy||manager?scopedTasks.filter(t=>t.assignee_id).length:'غير متاح';
+   add('المهام المسندة',String(assigned),'حسب صلاحياتك');
+   chartMarkup+=unavailable('سجل التكليفات والتدقيق','تُعرض تفاصيل الموكل والمنفذ من سجل المهام عند توفر مصدره المخصص.');
+  }else if(['orders','customers','customerSuggestions','customerEngagement','customerFeatureRequests','reviews','suggestions'].includes(id)||/عملاء|طلبات العملاء|تقييم|اقتراح/.test(context)){
+   kind='customers';areaName='منطقة العملاء';chartTitle='رحلة العميل والطلبات';
    const orders=Array.isArray(metricSources.orders?.orders)?metricSources.orders.orders:null;
-   const completed=orders?.filter(x=>['مكتمل','تم التسليم'].includes(x.status))||[];
-   add('عدد المبيعات',owner&&orders?String(completed.length):'غير متاح','الطلبات المكتملة');
+   add('طلبات العملاء',owner&&orders?String(orders.length):'غير متاح','الطلبات المسجلة');
+   add('الطلبات المكتملة',owner&&orders?String(orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status)).length):'غير متاح','');
+   add('التقييمات','غير متاح','مصدر التقييمات غير متصل بهذه اللوحة');
+   add('اقتراحات العملاء','غير متاح','مصدر الاقتراحات غير متصل بهذه اللوحة');
+   chartMarkup=orders&&owner?bars('حالة الطلبات',[['مكتملة',orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status)).length],['أخرى',orders.filter(x=>!['مكتمل','تم التسليم'].includes(x.status)).length]]):unavailable('مسار الطلبات','لا تتوفر بيانات الطلبات لهذه الرتبة أو الشاشة.');
+   chartMarkup+=unavailable('تفاعل العملاء','لا تتوفر بيانات التقييمات والاقتراحات في المصدر الحالي.');
+  }else if(['prices','ads','marketing'].includes(id)||/تسويق|إعلان|اعلان|دعاية/.test(context)){
+   kind='marketing';areaName='منطقة التسويق والإعلانات';chartTitle='أداء الحملات والإعلانات';
+   if(typeof areaClientCan==='function'&&!areaClientCan('ads','view'))return '<section class="sfv-analytics-board"><h3>منطقة الإعلانات</h3><p>لا تملك صلاحية عرض مؤشرات هذه المنطقة.</p></section>';
+   add('الحملات الإعلانية','غير متاح','مصدر الحملات غير متصل');
+   add('طلبات الإعلان','غير متاح','مصدر الطلبات غير متصل');
+   add('الزيارات','غير متاح','مصدر الزيارات غير متصل');
+   add('التحويلات','غير متاح','مصدر التحويلات غير متصل');
+   chartMarkup=unavailable('أداء الحملات','تحتاج هذه اللوحة إلى مصدر بيانات الحملات والنتائج.');
+   chartMarkup+=unavailable('قنوات الوصول','بيانات الزيارات والتحويلات غير متاحة حاليًا.');
+  }else if(['miceAdmin','marketPrices'].includes(id)||/تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(context)){
+   kind='commerce';areaName='منطقة تسوق للمستقبل';chartTitle='حركة المنتجات والطلبات';
+   if(typeof areaClientCan==='function'&&!areaClientCan('mice','view'))return '<section class="sfv-analytics-board"><h3>تسوق للمستقبل</h3><p>لا تملك صلاحية عرض مؤشرات هذه المنطقة.</p></section>';
+   const orders=Array.isArray(metricSources.orders?.orders)?metricSources.orders.orders:null;
+   add('عدد المبيعات',owner&&orders?String(orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status)).length):'غير متاح','الطلبات المكتملة');
    add('الطلبات',owner&&orders?String(orders.length):'غير متاح','كل الطلبات المسجلة');
    add('قيمة الطلبات',owner?money(metricSources.summary?.order_total):'غير متاح','حسب ملخص الطلبات');
-   add('المنتجات','غير متاح','لا يوجد مصدر مؤكد في البيانات الحالية');
-  }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(title)){
-   add('الحملات الإعلانية','غير متاح','لا يوجد مصدر مؤكد');
-   add('طلبات الإعلان','غير متاح','لا يوجد مصدر مؤكد');
-   add('المحتوى المنشور','غير متاح','لا يوجد مصدر مؤكد');
-   add('الزيارات','غير متاح','لا يوجد مصدر مؤكد');
+   add('المنتجات والمخزون','غير متاح','مصدر المنتجات والمخزون غير متصل');
+   chartMarkup=orders&&owner?bars('حالة الطلبات',[['مكتملة',orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status)).length],['أخرى',orders.filter(x=>!['مكتمل','تم التسليم'].includes(x.status)).length]]):unavailable('حركة المبيعات','لا تتوفر بيانات المبيعات لهذه الرتبة أو الشاشة.');
+   chartMarkup+=unavailable('المخزون والمرتجعات','تحتاج إلى مصدر المنتجات والمخزون والمرتجعات.');
   }else{
-   add('الموظفون النشطون',owner||deputy||manager?String(activeStaff.length):'غير متاح','ضمن نطاق صلاحيتك');
+   kind='executive';areaName='منطقة الإدارة العامة';chartTitle='مؤشرات الإدارة';
+   add('الموظفون النشطون',owner||deputy||manager?String(activeStaff.length):'غير متاح','ضمن نطاق الصلاحية');
    add('إجمالي المهام',String(scopedTasks.length),'المهام المسموح بعرضها');
    add('المهام المكتملة',String(done.length),'');
    add('قيد التنفيذ',String(inProgress.length),'');
+   chartMarkup=bars('حالة تنفيذ الأعمال',taskRows);
+   chartMarkup+=unavailable('مؤشرات المنطقة','تُضاف مؤشرات كل منطقة عند ربط مصدر بياناتها.');
   }
-  const max=Math.max(1,done.length,inProgress.length,waiting.length,cancelled.length);
-  const bars=[['مكتملة',done.length],['قيد التنفيذ',inProgress.length],['بانتظار الاعتماد',waiting.length],['ملغاة',cancelled.length]];
-  const staffRows=(owner||deputy||manager)?activeStaff.slice(0,6).map(s=>({name:s.name||'موظف',count:scopedTasks.filter(t=>String(t.assignee_id)===String(s.id)).length})).filter(x=>x.count>0):[];
-  const staffMax=Math.max(1,...staffRows.map(x=>x.count));
-  return '<section class="sfv-analytics-board"><header class="sfv-analytics-head"><div><h3>'+escText(areaName)+' · '+escText(panelTitle(panel))+'</h3><small>'+escText(person.department_name||'كل الأقسام')+' — '+escText(typeof roleName==='function'?roleName(role):role)+'</small></div><span class="sfv-live-mark">بيانات حسب الصلاحية</span></header><div class="sfv-analytics-kpis">'+cards.map((x,i)=>'<article class="sfv-analytics-kpi"><small>'+escText(x.label)+'</small><strong>'+escText(x.value)+'</strong><span>'+escText(x.sub)+'</span><i class="sfv-kpi-spark sfv-kpi-spark-'+i+'"></i></article>').join('')+'</div><div class="sfv-analytics-charts"><article class="sfv-analytics-chart"><h4>توزيع حالة المهام</h4><div class="sfv-chart-bars">'+bars.map((x,i)=>'<div class="sfv-chart-row"><span>'+x[0]+'</span><div><i style="width:'+Math.round(x[1]/max*100)+'%"></i></div><b>'+x[1]+'</b></div>').join('')+'</div></article><article class="sfv-analytics-chart"><h4>المهام حسب الموظف</h4>'+(staffRows.length?'<div class="sfv-chart-bars">'+staffRows.map(x=>'<div class="sfv-chart-row"><span>'+escText(x.name)+'</span><div><i style="width:'+Math.round(x.count/staffMax*100)+'%"></i></div><b>'+x.count+'</b></div>').join('')+'</div>':'<p class="sfv-chart-empty">لا تتوفر بيانات موظفين ضمن نطاق صلاحيتك.</p>')+'</article></div><p class="sfv-analytics-foot">تُعرض الأرقام من بيانات SFV المتاحة فقط. أي مؤشر لا يتوفر له مصدر موثوق يظهر «غير متاح».</p></section>';
+  const roleLabel=typeof roleName==='function'?roleName(role):role;
+  return '<section class="sfv-analytics-board sfv-analytics-'+kind+'"><header class="sfv-analytics-head"><div><h3>'+escText(areaName)+' · '+escText(title)+'</h3><small>'+escText(person.department_name||'كل الأقسام')+' — '+escText(roleLabel)+'</small></div><span class="sfv-live-mark">لوحة متخصصة</span></header><div class="sfv-analytics-kpis">'+cards.map((x,i)=>'<article class="sfv-analytics-kpi"><small>'+escText(x.label)+'</small><strong>'+escText(x.value)+'</strong><span>'+escText(x.sub)+'</span><i class="sfv-kpi-spark sfv-kpi-spark-'+i+'"></i></article>').join('')+'</div><div class="sfv-analytics-charts">'+chartMarkup+'</div><p class="sfv-analytics-foot">محتوى هذه اللوحة ووظائفها مخصصان لهذه المنطقة والقسم والرتبة. البيانات غير المتاحة لا تُستبدل بأرقام تقديرية.</p></section>';
  }
  async function loadMetricSources(){
   if(me?.role!=='owner')return;
