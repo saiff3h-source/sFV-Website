@@ -55,7 +55,7 @@ async function createSecurityBackup(env,reason){
  let raw;try{raw=Uint8Array.from(atob(env.BACKUP_ENCRYPTION_KEY),c=>c.charCodeAt(0))}catch{throw new Error('Invalid backup encryption key')}
  if(raw.length!==32)throw new Error('Backup encryption key must be 32 bytes (base64)');
  const tables=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()).results||[];
- const excluded=new Set(['sessions','security_rate_limits']);
+ const excluded=new Set(['sessions','customer_sessions','customer_email_otps','security_rate_limits']);
  const backup={format:'SFV-ENCRYPTED-DB-BACKUP-V1',created_at:new Date().toISOString(),reason,tables:{}};
  let total=0;
  for(const item of tables){
@@ -174,6 +174,9 @@ async function ensureSchema(env){
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_referrals(invitee_phone TEXT PRIMARY KEY,referrer_phone TEXT NOT NULL,created_at TEXT NOT NULL,bonus_awarded INTEGER NOT NULL DEFAULT 0)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS points_ledger(id TEXT PRIMARY KEY,phone TEXT NOT NULL,order_id TEXT NOT NULL,kind TEXT NOT NULL,points INTEGER NOT NULL,created_at TEXT NOT NULL,UNIQUE(phone,order_id,kind))').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_email_memberships(email TEXT PRIMARY KEY,customer_name TEXT NOT NULL,is_premium INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_email_otps(email TEXT PRIMARY KEY,code_hash TEXT NOT NULL,expires_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS customer_sessions(token_hash TEXT PRIMARY KEY,email TEXT NOT NULL,expires_at INTEGER NOT NULL,created_at TEXT NOT NULL)').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_customer_sessions_email_expiry ON customer_sessions(email,expires_at)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_rooms(id TEXT PRIMARY KEY,name TEXT NOT NULL,created_by TEXT NOT NULL,created_at TEXT NOT NULL)').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_room_members(room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,added_by TEXT NOT NULL,added_at TEXT NOT NULL,PRIMARY KEY(room_id,user_id))').run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS chat_messages(id TEXT PRIMARY KEY,room_id TEXT NOT NULL REFERENCES chat_rooms(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id),message_text TEXT,image_data TEXT,created_at TEXT NOT NULL)').run();
@@ -256,6 +259,61 @@ export async function onRequest({request,env}) {
    return await issueSession(env,u.id,'تسجيل الدخول',safeUser,comboKey)
   }
   if(route==='logout'&&method==='POST'){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(token){const d=await digest(token);await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(d).run()}return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':cookie('',0),'cache-control':'no-store'}})}
+  if(route==='customer-otp'&&method==='POST'){
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),ip=request.headers.get('CF-Connecting-IP')||'unknown';
+   if(!validEmail(email))return fail('أدخل بريداً إلكترونياً صحيحاً.');
+   const emailKey=await digest('customer-otp-email:'+email),ipKey=await digest('customer-otp-ip:'+ip);
+   if(await rateBlocked(env,emailKey,3,15*60*1000)||await rateBlocked(env,ipKey,12,15*60*1000))return fail('طلبات تحقق كثيرة. انتظر قليلاً ثم حاول مجدداً.',429);
+   await Promise.all([rateFailure(env,emailKey,3,15*60*1000),rateFailure(env,ipKey,12,15*60*1000)]);
+   const customer=await env.DB.prepare('SELECT customer_name FROM orders WHERE lower(trim(customer_email))=? ORDER BY created_at DESC LIMIT 1').bind(email).first();
+   if(customer){
+    if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
+    const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0'),now=Date.now(),expires=now+10*60*1000;
+    await env.DB.prepare('INSERT INTO customer_email_otps(email,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').bind(email,await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY),expires,0,new Date(now).toISOString()).run();
+    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'رمز دخول عضوية SF V',text:'مرحباً '+String(customer.customer_name||'بك').slice(0,70)+'،\n\nرمز التحقق الخاص بك هو: '+code+'\n\nينتهي الرمز خلال 10 دقائق، ولا تشاركه مع أي شخص. إذا لم تطلب هذا الرمز فتجاهل الرسالة.'})});
+    if(!mail.ok){console.error('SFV customer OTP email failed:',mail.status);await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('تعذر إرسال رمز التحقق حالياً. حاول لاحقاً.',503)}
+   }
+   return json({ok:true,message:'إذا كان هذا البريد مرتبطاً بطلب في SF V فسيصلك رمز تحقق خلال لحظات.'});
+  }
+  if(route==='customer-otp'&&sub==='verify'&&method==='POST'){
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),code=String(b.code||'').trim();
+   if(!validEmail(email)||!/^\d{6}$/.test(code))return fail('أدخل البريد ورمز التحقق المكوّن من 6 أرقام.');
+   const row=await env.DB.prepare('SELECT code_hash,expires_at,attempts FROM customer_email_otps WHERE email=?').bind(email).first();
+   if(!row||Number(row.expires_at)<Date.now()||Number(row.attempts)>=5)return fail('انتهت صلاحية الرمز أو لم يعد صالحاً. اطلب رمزاً جديداً.',401);
+   const expected=await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY);
+   if(expected!==row.code_hash){await env.DB.prepare('UPDATE customer_email_otps SET attempts=attempts+1 WHERE email=?').bind(email).run();return fail('رمز التحقق غير صحيح.',401)}
+   const exists=await env.DB.prepare('SELECT 1 ok FROM orders WHERE lower(trim(customer_email))=? LIMIT 1').bind(email).first();
+   if(!exists){await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('لم نعثر على طلب مرتبط بهذا البريد.',404)}
+   const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),expires=Date.now()+30*24*60*60*1000;
+   await env.DB.batch([env.DB.prepare('DELETE FROM customer_sessions WHERE expires_at<=?').bind(Date.now()),env.DB.prepare('INSERT INTO customer_sessions(token_hash,email,expires_at,created_at) VALUES(?,?,?,?)').bind(await digest(token),email,expires,new Date().toISOString()),env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email)]);
+   const headers=new Headers({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','set-cookie':'sfv_customer_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000'});
+   return new Response(JSON.stringify({ok:true,email}),{headers});
+  }
+  if(route==='customer-profile'&&method==='GET'){
+   const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_customer_session='))?.slice('sfv_customer_session='.length);
+   if(!token)return fail('سجّل الدخول إلى عضويتك بالبريد الإلكتروني.',401);
+   const email=String((await env.DB.prepare('SELECT email FROM customer_sessions WHERE token_hash=? AND expires_at>?').bind(await digest(token),Date.now()).first())?.email||'');
+   if(!email)return fail('انتهت جلسة العضوية. تحقق من بريدك مجدداً.',401);
+   const latest=await env.DB.prepare('SELECT customer_phone,customer_name FROM orders WHERE lower(trim(customer_email))=? ORDER BY created_at DESC LIMIT 1').bind(email).first();
+   if(!latest)return fail('لا توجد طلبات مرتبطة بهذا البريد.',404);
+   const phone=latest.customer_phone;
+   let reward=await env.DB.prepare('SELECT referral_code,points FROM customer_rewards WHERE phone=?').bind(phone).first();
+   if(!reward){const referral='SF'+id().replace(/-/g,'').slice(0,8).toUpperCase();await env.DB.prepare('INSERT OR IGNORE INTO customer_rewards(phone,customer_name,referral_code,points,updated_at) VALUES(?,?,?,0,?)').bind(phone,latest.customer_name||'عميل',referral,new Date().toISOString()).run();reward=await env.DB.prepare('SELECT referral_code,points FROM customer_rewards WHERE phone=?').bind(phone).first()}
+   const [invited,settings,stats,vip]=await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) n FROM customer_referrals WHERE referrer_phone=? AND bonus_awarded=1').bind(phone).first(),
+    env.DB.prepare('SELECT points_per_5_percent FROM reward_settings WHERE id=1').first(),
+    env.DB.prepare("SELECT COUNT(*) total_orders,SUM(CASE WHEN status IN ('مكتمل','تم التسليم') THEN 1 ELSE 0 END) completed_orders,COALESCE(SUM(CASE WHEN status IN ('مكتمل','تم التسليم') THEN total ELSE 0 END),0) total_spent FROM orders WHERE lower(trim(customer_email))=?").bind(email).first(),
+    env.DB.prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM customer_memberships WHERE REPLACE(REPLACE(phone,' ',''),'-','')=REPLACE(REPLACE(?,' ',''),'-','') AND is_premium=1) OR EXISTS(SELECT 1 FROM customer_email_memberships WHERE email=? AND is_premium=1) THEN 1 ELSE 0 END is_premium").bind(phone,email).first()
+   ]);
+   const points=Number(reward?.points)||0,completed=Number(stats?.completed_orders)||0,qualifiedInvites=Number(invited?.n)||0,isPremium=Number(vip?.is_premium)===1,per5=Math.max(1,Number(settings?.points_per_5_percent)||100),redeemPercent=Math.min(50,Math.floor(points/per5)*5);
+   const achievements=[{key:'first_order',title:'أول عملية مكتملة',unlocked:completed>=1},{key:'five_orders',title:'عميل دائم · 5 طلبات مكتملة',unlocked:completed>=5},{key:'points_100',title:'جامع 100 نقطة',unlocked:points>=100},{key:'friend',title:'صديق SF V · دعوة مكتملة',unlocked:qualifiedInvites>=1},{key:'vip',title:'عضوية VIP',unlocked:isPremium}];
+   return json({ok:true,email,customer_name:latest.customer_name,points,referral_code:reward?.referral_code||'',qualified_invites:qualifiedInvites,redeem_percent:redeemPercent,points_per_5_percent:per5,is_premium:isPremium,total_orders:Number(stats?.total_orders)||0,completed_orders:completed,total_spent:Number(stats?.total_spent)||0,achievements});
+  }
+  if(route==='customer-logout'&&method==='POST'){
+   const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_customer_session='))?.slice('sfv_customer_session='.length);
+   if(token)await env.DB.prepare('DELETE FROM customer_sessions WHERE token_hash=?').bind(await digest(token)).run();
+   return new Response(JSON.stringify({ok:true}),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','set-cookie':'sfv_customer_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'}});
+  }
   if(route==='rewards'&&method==='GET'){
    // Points balances are private customer data: throttle public lookups per source IP.
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('rewards:'+ip),windowMs=10*60*1000;
