@@ -16,16 +16,35 @@
    .sfv-electronic-stat b{display:block;font-size:20px;color:#f3d58a}
    .sfv-electronic-screen{position:fixed;inset:0;z-index:10050;background:rgba(0,0,0,.86);display:none;align-items:center;justify-content:center;padding:14px}
    .sfv-electronic-screen.is-open{display:flex}
-   .sfv-electronic-window{width:min(1100px,100%);height:min(92vh,900px);overflow:auto;background:#101a22;color:#f4f5f6;border:1px solid #a98d51;border-radius:18px;padding:16px;box-shadow:0 20px 70px #000}
+   .sfv-electronic-window{width:min(1400px,100%);height:min(96vh,900px);overflow:auto;background:#101a22;color:#f4f5f6;border:1px solid #a98d51;border-radius:18px;padding:16px;box-shadow:0 20px 70px #000}
    .sfv-electronic-toolbar{position:sticky;top:-16px;z-index:3;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0 12px;background:#101a22;border-bottom:1px solid #34434b}
    .sfv-electronic-toolbar h2{margin:0;color:#f3d58a;font-size:20px}
    .sfv-electronic-toolbar button,.sfv-screen-nav button{border:1px solid #9c8148;border-radius:9px;padding:9px 13px;background:#24333b;color:#fff;cursor:pointer}
    .sfv-screen-nav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}
    .sfv-screen-nav button[aria-current="page"]{background:#b89a56;color:#111;font-weight:800}
-   .sfv-screen-home{text-align:center;padding:28px 12px 20px}
-   .sfv-screen-home img{width:112px;height:112px;border-radius:50%;object-fit:cover;border:3px solid #c5a45d;background:#173345}
-   .sfv-screen-home h2{margin:14px 0 5px;color:#f3d58a;font-size:25px}
-   .sfv-screen-home p{margin:5px 0;color:#c5d0d7}
+   .sfv-screen-home{text-align:center;padding:18px 12px 12px;display:grid;grid-template-columns:minmax(220px,.85fr) minmax(0,1.7fr);align-items:center;gap:18px;direction:rtl;min-height: min(66vh,620px)}
+   .sfv-screen-identity{padding:18px;border:1px solid rgba(197,164,93,.45);border-radius:18px;background:linear-gradient(145deg,#1b2b35,#111a22);box-shadow:0 12px 34px #0007}
+   .sfv-screen-stage{position:relative;min-height:390px;overflow:hidden;border:1px solid rgba(197,164,93,.4);border-radius:20px;background:radial-gradient(ellipse at 50% 45%,#294553 0%,#15252f 45%,#0c141b 100%);perspective:900px;isolation:isolate}
+   .sfv-screen-stage:before,.sfv-screen-stage:after{content:'';position:absolute;inset:12% 18%;border:1px solid rgba(207,177,111,.22);border-radius:50%;transform:rotateX(68deg) rotateZ(-18deg);animation:sfvOrbit 16s linear infinite;pointer-events:none}
+   .sfv-screen-stage:after{inset:20% 10%;transform:rotateX(72deg) rotateZ(35deg);animation-duration:22s;animation-direction:reverse}
+   .sfv-3d-object{position:absolute;left:50%;top:44%;transform-style:preserve-3d;filter:drop-shadow(0 20px 20px #0008)}
+   .sfv-3d-cube{width:112px;height:112px;margin:-56px;animation:sfvCube 12s linear infinite}
+   .sfv-3d-cube i{position:absolute;inset:0;border:1px solid #f2d28a;background:linear-gradient(135deg,#d1a64e55,#2b829066);box-shadow:inset 0 0 24px #d6b56a33}
+   .sfv-3d-cube i:nth-child(1){transform:translateZ(56px)}.sfv-3d-cube i:nth-child(2){transform:rotateY(180deg) translateZ(56px)}.sfv-3d-cube i:nth-child(3){transform:rotateY(90deg) translateZ(56px)}.sfv-3d-cube i:nth-child(4){transform:rotateY(-90deg) translateZ(56px)}.sfv-3d-cube i:nth-child(5){transform:rotateX(90deg) translateZ(56px)}.sfv-3d-cube i:nth-child(6){transform:rotateX(-90deg) translateZ(56px)}
+   .sfv-3d-ring{width:230px;height:230px;margin:-115px;border:2px solid #d4b46e99;border-radius:50%;transform:rotateX(68deg) rotateY(-12deg);animation:sfvRing 10s linear infinite}
+   .sfv-3d-ring.ring-two{width:290px;height:290px;margin:-145px;border-color:#65b8c477;transform:rotateY(72deg) rotateX(18deg);animation-duration:15s;animation-direction:reverse}
+   .sfv-3d-orb{width:24px;height:24px;margin:-12px;border-radius:50%;background:radial-gradient(circle at 30% 25%,#fff2bf,#d0a64f 38%,#805b20 78%);box-shadow:0 0 32px #d6b56a99;animation:sfvFloat 4s ease-in-out infinite}
+   .sfv-scene-caption{position:absolute;bottom:14px;right:16px;left:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;color:#e8d6aa;font-size:12px}
+   .sfv-scene-caption span{padding:7px 10px;border:1px solid #b89a5655;border-radius:20px;background:#0b151dcc}
+   @keyframes sfvCube{0%{transform:rotateX(-20deg) rotateY(0) rotateZ(0)}100%{transform:rotateX(340deg) rotateY(360deg) rotateZ(180deg)}}
+   @keyframes sfvRing{0%{rotate:0deg}100%{rotate:360deg}}
+   @keyframes sfvOrbit{0%{rotate:0deg}100%{rotate:360deg}}
+   @keyframes sfvFloat{0%,100%{translate:0 -16px}50%{translate:0 18px}}
+   @media(prefers-reduced-motion:reduce){.sfv-3d-cube,.sfv-3d-ring,.sfv-screen-stage:before,.sfv-screen-stage:after,.sfv-3d-orb{animation:none!important}}
+   @media(max-width:700px){.sfv-screen-home{grid-template-columns:1fr;gap:12px;min-height:auto}.sfv-screen-stage{min-height:300px;grid-row:1}.sfv-screen-identity{grid-row:2}.sfv-3d-ring{width:180px;height:180px;margin:-90px}.sfv-3d-ring.ring-two{width:230px;height:230px;margin:-115px}}
+   .sfv-screen-identity img{width:112px;height:112px;border-radius:50%;object-fit:cover;border:3px solid #c5a45d;background:#173345}
+   .sfv-screen-identity h2{margin:14px 0 5px;color:#f3d58a;font-size:25px}
+   .sfv-screen-identity p{margin:5px 0;color:#c5d0d7}
    .sfv-screen-data{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:12px 0}
    .sfv-screen-data article{padding:14px;border:1px solid #34434b;border-radius:12px;background:#192630}
    .sfv-screen-data small{display:block;color:#aebdc5;margin-bottom:6px}
@@ -87,8 +106,11 @@
   const content=document.getElementById('sfvElectronicContent');
   if(activeView==='profile'){content.innerHTML='<h3>بياناتك الشخصية والوظيفية</h3>'+profileView();return}
   if(activeView==='section'){content.replaceChildren(makeSnapshot(activePanel));return}
-  const image=photoFor(p),name=escText(p.name||me?.name||'الموظف'),rank=escText(typeof roleName==='function'?roleName(p.role||me?.role):(p.role||me?.role||''));
-  content.innerHTML='<div class="sfv-screen-home">'+(image?'<img alt="الصورة الشخصية" src="'+image+'">':'<div aria-label="لا توجد صورة شخصية" style="width:112px;height:112px;margin:auto;border-radius:50%;border:3px solid #c5a45d;background:#203744;display:grid;place-items:center;font-size:40px">👤</div>')+'<h2>'+name+'</h2><p>'+rank+'</p><p>'+escText(p.department_name||me?.department_name||'كل الأقسام')+'</p><p style="margin-top:20px;color:#d4bd86">مرحباً بك في شاشتك الإلكترونية</p><button type="button" data-screen-view="profile" style="margin-top:12px;border:1px solid #c5a45d;border-radius:10px;padding:12px 24px;background:#b89a56;color:#111;font-weight:800">بياناتك</button></div>';
+  const image=photoFor(p),name=escText(p.name||me?.name||'الموظف'),rank=escText(typeof roleName==='function'?roleName(p.role||me?.role):(p.role||me?.role||'')),department=p.department_name||me?.department_name||'كل الأقسام';
+  const context=(title+' '+department).toLowerCase();
+  const category=/مال|محاسب|فاتور|ميزان/.test(context)?'المالية والتحليل':/مهم|تنفيذ|عملي|task/.test(context)?'إدارة المهام والتنفيذ':/مراقب|رقاب|أمن|صلاح/.test(context)?'الرقابة والامتثال':/تسويق|إعلان|محتو/.test(context)?'الإبداع والتسويق':/متجر|مخزون|منتج|بيع/.test(context)?'التجارة والمنتجات':'الإدارة والتنسيق';
+  const visual=/مال|محاسب|فاتور|ميزان/.test(context)?'◈':/مهم|تنفيذ|عملي|task/.test(context)?'▦':/مراقب|رقاب|أمن|صلاح/.test(context)?'⬡':/تسويق|إعلان|محتو/.test(context)?'✧':'⬢';
+  content.innerHTML='<div class="sfv-screen-home"><div class="sfv-screen-stage" aria-label="مشهد هندسي ثلاثي الأبعاد متحرك"><div class="sfv-3d-object sfv-3d-ring"></div><div class="sfv-3d-object sfv-3d-ring ring-two"></div><div class="sfv-3d-object sfv-3d-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sfv-3d-object sfv-3d-orb"></div><div class="sfv-scene-caption"><span>'+visual+' '+escText(category)+'</span><span>المجال: '+escText(department)+'</span><span>لوحة القسم</span></div></div><div class="sfv-screen-identity">'+(image?'<img alt="الصورة الشخصية" src="'+image+'">':'<div aria-label="لا توجد صورة شخصية" style="width:112px;height:112px;margin:auto;border-radius:50%;border:3px solid #c5a45d;background:#203744;display:grid;place-items:center;font-size:40px">👤</div>')+'<h2>'+name+'</h2><p>'+rank+'</p><p>'+escText(department)+'</p><p style="margin-top:20px;color:#d4bd86">واجهة تفاعلية ثلاثية الأبعاد</p><button type="button" data-screen-view="profile" style="margin-top:12px;border:1px solid #c5a45d;border-radius:10px;padding:12px 24px;background:#b89a56;color:#111;font-weight:800">بياناتك</button></div></div>';
  }
  function openScreen(panel){if(!panel||panel.classList.contains('hidden'))return;activePanel=panel;activeView='home';ensureScreen();renderScreen();document.getElementById('sfvElectronicScreen').classList.add('is-open');document.body.style.overflow='hidden'}
  function closeScreen(){const root=document.getElementById('sfvElectronicScreen');if(root)root.classList.remove('is-open');document.body.style.overflow='';activePanel=null}
