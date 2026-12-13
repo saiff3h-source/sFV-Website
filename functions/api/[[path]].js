@@ -277,7 +277,7 @@ export async function onRequest({request,env}) {
   }
   if(route==='customer-otp'&&sub==='verify'&&method==='POST'){
    const b=await body(request),email=String(b.email||'').trim().toLowerCase(),code=String(b.code||'').trim();
-   if(!validEmail(email)||!/^\\d{6}$/.test(code))return fail('أدخل البريد ورمز التحقق المكوّن من 6 أرقام.');
+   if(!validEmail(email)||!/^\d{6}$/.test(code))return fail('أدخل البريد ورمز التحقق المكوّن من 6 أرقام.');
    const row=await env.DB.prepare('SELECT code_hash,expires_at,attempts FROM customer_email_otps WHERE email=?').bind(email).first();
    if(!row||Number(row.expires_at)<Date.now()||Number(row.attempts)>=5)return fail('انتهت صلاحية الرمز أو لم يعد صالحاً. اطلب رمزاً جديداً.',401);
    const expected=await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY);
