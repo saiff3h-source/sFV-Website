@@ -228,15 +228,15 @@ export async function onRequest({request,env}) {
   if(Number(request.headers.get('Content-Length')||0)>1200000)return fail('حجم الطلب أكبر من المسموح.',413);
  }
  const url=new URL(request.url),parts=url.pathname.slice(5).split('/').filter(Boolean),route=parts[0]||'',sub=parts[1],method=request.method;
- await ensureSchema(env);
- const photoCols=await env.DB.prepare('PRAGMA table_info(users)').all();if(!photoCols.results.some(c=>c.name==='profile_photo_data'))await env.DB.prepare('ALTER TABLE users ADD COLUMN profile_photo_data TEXT').run();
+ try {
+  await ensureSchema(env);
+  const photoCols=await env.DB.prepare('PRAGMA table_info(users)').all();if(!photoCols.results.some(c=>c.name==='profile_photo_data'))await env.DB.prepare('ALTER TABLE users ADD COLUMN profile_photo_data TEXT').run();
   // Automatic safety throttle for authenticated write requests; no user challenge required.
   if(['POST','PATCH','PUT','DELETE'].includes(request.method)&&!['login','setup','orders'].includes(route)){
    const ip=request.headers.get('CF-Connecting-IP')||'unknown',writeKey=await digest('api-write:'+ip),windowMs=5*60*1000;
    if(await rateBlocked(env,writeKey,120,windowMs))return fail('تم إبطاء الطلبات مؤقتاً لحماية النظام. انتظر قليلاً ثم حاول مجدداً.',429);
    await rateFailure(env,writeKey,120,windowMs);
   }
- try {
   if(route==='mice'&&method==='GET'){const rows=await env.DB.prepare('SELECT id,name,price,tag,features_json,market_price,discount_amount,image_data FROM store_mice WHERE active=1 ORDER BY rowid').all();return json({mice:rows.results.map(m=>({...m,features:(()=>{try{return JSON.parse(m.features_json)}catch{return []}})()}))})}
   if(route==='prices'&&method==='GET'){const rows=await env.DB.prepare("SELECT package_id id,package_name name,price FROM package_prices ORDER BY CASE package_id WHEN 'start' THEN 1 WHEN 'boost' THEN 2 ELSE 3 END").all();return json({prices:rows.results})}
   if(route==='status'&&method==='GET'){const [x,user]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first(),sessionUser(request,env)]);return json({initialized:x.n>0,user})}
