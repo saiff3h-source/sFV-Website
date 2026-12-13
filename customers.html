@@ -346,25 +346,25 @@ document.getElementById("year").textContent=new Date().getFullYear();applyReferr
  if(!hub||!screen)return;
  const labels={rewards:'نقاطي وأمنياتي',vip:'عضوية VIP',sfvClub:'نادي SF V',customerCommunity:'مجتمع العملاء',customerIdeas:'الاقتراحات',orders:'طلباتي ومتابعة الطلبات',support:'مركز خدمة العملاء'};
  const main=document.querySelector('.customer-page-two main');
- const original=[...main.children];
- function closeAll(){hub.style.display='block';screen.classList.remove('active');screen.style.display='none';original.forEach(el=>el.style.display='none');history.replaceState(null,'',location.pathname);window.scrollTo({top:0,behavior:'smooth'});}
+ const original=[...main.children],positions=new Map(original.map((el,i)=>[el,i]));
+ function closeAll(){
+  const active=content.firstElementChild;
+  if(active){const id=active.dataset.sfvOriginalId;const target=document.getElementById(id);if(target){const index=positions.get(target);const next=original[index+1];main.insertBefore(target,next||null);target.classList.remove('sfv-current-content');}}
+  content.replaceChildren();hub.style.display='block';screen.classList.remove('active');screen.style.display='none';
+  original.forEach(el=>el.style.display='none');history.replaceState(null,'',location.pathname);window.scrollTo({top:0,behavior:'smooth'});
+ }
  function open(id){
   if(id==='orders'){location.href='/tracking.html';return;}
+  const target=document.getElementById(id==='support'?'contact':id);if(!target)return;
   hub.style.display='none';screen.style.display='block';screen.classList.add('active');
   original.forEach(el=>el.style.display='none');
-  const target=document.getElementById(id==='support'?'contact':id);
-  if(!target)return closeAll();
-  content.replaceChildren();const clone=target.cloneNode(true);
-  clone.id='sfv-active-'+id;clone.classList.add('sfv-current-content');content.appendChild(clone);
-  title.textContent=labels[id]||'منطقة العملاء';
-  history.replaceState(null,'','#'+id);
-  window.scrollTo({top:0,behavior:'smooth'});
+  content.replaceChildren();target.dataset.sfvOriginalId=target.id;target.classList.add('sfv-current-content');content.appendChild(target);
+  title.textContent=labels[id]||'منطقة العملاء';history.replaceState(null,'','#'+id);window.scrollTo({top:0,behavior:'smooth'});
  }
  hub.querySelectorAll('[data-screen]').forEach(btn=>btn.addEventListener('click',()=>open(btn.dataset.screen)));
  document.getElementById('sfvCustomerBack').addEventListener('click',closeAll);
- const initial=location.hash.slice(1);
- if(labels[initial]&&initial!=='orders')open(initial);else closeAll();
-})();
+ const initial=location.hash.slice(1);if(labels[initial]&&initial!=='orders')open(initial);else closeAll();
+})();;
 </script>
 
 </body></html>
