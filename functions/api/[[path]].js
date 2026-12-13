@@ -257,6 +257,10 @@ export async function onRequest({request,env}) {
   }
   if(route==='logout'&&method==='POST'){const token=request.headers.get('Cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith('sfv_session='))?.slice(12);if(token){const d=await digest(token);await env.DB.prepare('DELETE FROM sessions WHERE token_hash=?').bind(d).run()}return new Response('{"ok":true}',{headers:{'content-type':'application/json','set-cookie':cookie('',0),'cache-control':'no-store'}})}
   if(route==='rewards'&&method==='GET'){
+   // Points balances are private customer data: throttle public lookups per source IP.
+   const ip=request.headers.get('CF-Connecting-IP')||'unknown',key=await digest('rewards:'+ip),windowMs=10*60*1000;
+   if(await rateBlocked(env,key,10,windowMs))return fail('طلبات تحقق كثيرة. انتظر قليلاً ثم حاول مجدداً.',429);
+   await rateFailure(env,key,10,windowMs);
    const phone=String(url.searchParams.get('phone')||'').trim(),email=String(url.searchParams.get('email')||'').trim().toLowerCase();
    if(phone.length<5||phone.length>25||!validEmail(email))return fail('أدخل الهاتف والبريد المسجلين في طلبك.');
    const verified=await env.DB.prepare("SELECT 1 ok FROM orders WHERE REPLACE(REPLACE(customer_phone,' ',''),'-','')=REPLACE(REPLACE(?,' ',''),'-','') AND lower(trim(customer_email))=? LIMIT 1").bind(phone,email).first();
