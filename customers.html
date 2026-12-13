@@ -294,4 +294,77 @@ document.getElementById("year").textContent=new Date().getFullYear();applyReferr
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addMarketNotes,{once:true});else addMarketNotes();
 })();
 </script>
+
+<style>
+/* SFV customer portal: section hub and focused screens */
+.customer-page-two .customer-shortcuts,.customer-page-two .customer-page-heading,
+.customer-page-two main>.hero,.customer-page-two main>section,
+.customer-page-two .customer-back-home,.customer-page-two footer,
+.customer-page-two .cart-fab{display:none!important}
+.sfv-customer-hub{padding:42px 0 60px}
+.sfv-customer-hub-head{text-align:center;margin:0 auto 28px}
+.sfv-customer-hub-head h1{font-size:clamp(27px,5vw,40px);color:#f1d99a;margin:0}
+.sfv-customer-hub-head p{color:#b8b2a6;margin:8px 0}
+.sfv-customer-hub-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.sfv-customer-hub-card{min-height:155px;border:1px solid #66512c;border-radius:19px;padding:20px;background:linear-gradient(145deg,#211d16,#111216);color:#f3dfb3;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;cursor:pointer;transition:.18s}
+.sfv-customer-hub-card:hover{transform:translateY(-3px);border-color:#e0bd70;box-shadow:0 12px 28px #0007}
+.sfv-customer-hub-card .symbol{font-size:30px;color:#e8c777}
+.sfv-customer-hub-card small{color:#b8b2a6}
+.sfv-customer-screen{display:none;padding:24px 0 55px}
+.sfv-customer-screen.active{display:block}
+.sfv-customer-screen .sfv-screen-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
+.sfv-customer-screen .sfv-screen-top h1{color:#f1d99a;margin:0;font-size:27px}
+.sfv-customer-back{border:1px solid #66512c;background:#171713;color:#f1d99a;border-radius:11px;padding:9px 14px;cursor:pointer}
+.sfv-customer-screen>section{display:block!important}
+.sfv-customer-screen>section:not(.sfv-current-content){display:none!important}
+.sfv-customer-screen .sfv-current-content{display:block!important}
+.sfv-customer-screen #contact{display:block!important}
+.sfv-customer-screen #contact .section-head{display:block}
+.sfv-customer-screen #contact .section-head>a{margin-top:12px}
+@media(max-width:760px){.sfv-customer-hub{padding:28px 0 42px}.sfv-customer-hub-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sfv-customer-hub-card{min-height:130px;padding:14px 8px}.sfv-customer-screen .sfv-screen-top{align-items:flex-start;flex-direction:column}}
+</style>
+<section class="sfv-customer-hub wrap" id="sfvCustomerHub" aria-label="أقسام منطقة العملاء">
+ <div class="sfv-customer-hub-head"><div class="eyebrow">SF V · CUSTOMER AREA</div><h1>منطقة العملاء</h1><p>اختر القسم الذي تريد الدخول إليه.</p></div>
+ <div class="sfv-customer-hub-grid">
+  <button class="sfv-customer-hub-card" data-screen="rewards"><span class="symbol">☆</span><strong>نقاطي وأمنياتي</strong><small>نقاطك ومكافآتك وقائمة أمنياتك</small></button>
+  <button class="sfv-customer-hub-card" data-screen="vip"><span class="symbol">♛</span><strong>عضوية VIP</strong><small>مزايا العضوية وحالتها</small></button>
+  <button class="sfv-customer-hub-card" data-screen="sfvClub"><span class="symbol">⬡</span><strong>نادي SF V</strong><small>مستواك وشاراتك</small></button>
+  <button class="sfv-customer-hub-card" data-screen="customerCommunity"><span class="symbol">◎</span><strong>مجتمع العملاء</strong><small>شارك وتفاعل مع المجتمع</small></button>
+  <button class="sfv-customer-hub-card" data-screen="customerIdeas"><span class="symbol">✧</span><strong>الاقتراحات</strong><small>أرسل اقتراحك وتابع رأي الإدارة</small></button>
+  <button class="sfv-customer-hub-card" data-screen="orders"><span class="symbol">▤</span><strong>طلباتي ومتابعة الطلبات</strong><small>تابع حالة طلبك وتحديثاته</small></button>
+  <button class="sfv-customer-hub-card" data-screen="support"><span class="symbol">✉</span><strong>مركز خدمة العملاء</strong><small>تواصل مع فريق الدعم</small></button>
+ </div>
+</section>
+<div class="sfv-customer-screen wrap" id="sfvCustomerScreen" aria-live="polite">
+ <div class="sfv-screen-top"><h1 id="sfvCustomerScreenTitle"></h1><button class="sfv-customer-back" type="button" id="sfvCustomerBack">← العودة إلى الأقسام</button></div>
+ <div id="sfvCustomerScreenContent"></div>
+</div>
+<script>
+(function(){
+ const hub=document.getElementById('sfvCustomerHub'),screen=document.getElementById('sfvCustomerScreen');
+ const content=document.getElementById('sfvCustomerScreenContent'),title=document.getElementById('sfvCustomerScreenTitle');
+ if(!hub||!screen)return;
+ const labels={rewards:'نقاطي وأمنياتي',vip:'عضوية VIP',sfvClub:'نادي SF V',customerCommunity:'مجتمع العملاء',customerIdeas:'الاقتراحات',orders:'طلباتي ومتابعة الطلبات',support:'مركز خدمة العملاء'};
+ const main=document.querySelector('.customer-page-two main');
+ const original=[...main.children];
+ function closeAll(){hub.style.display='block';screen.classList.remove('active');screen.style.display='none';original.forEach(el=>el.style.display='none');history.replaceState(null,'',location.pathname);window.scrollTo({top:0,behavior:'smooth'});}
+ function open(id){
+  if(id==='orders'){location.href='/tracking.html';return;}
+  hub.style.display='none';screen.style.display='block';screen.classList.add('active');
+  original.forEach(el=>el.style.display='none');
+  const target=document.getElementById(id==='support'?'contact':id);
+  if(!target)return closeAll();
+  content.replaceChildren();const clone=target.cloneNode(true);
+  clone.id='sfv-active-'+id;clone.classList.add('sfv-current-content');content.appendChild(clone);
+  title.textContent=labels[id]||'منطقة العملاء';
+  history.replaceState(null,'','#'+id);
+  window.scrollTo({top:0,behavior:'smooth'});
+ }
+ hub.querySelectorAll('[data-screen]').forEach(btn=>btn.addEventListener('click',()=>open(btn.dataset.screen)));
+ document.getElementById('sfvCustomerBack').addEventListener('click',closeAll);
+ const initial=location.hash.slice(1);
+ if(labels[initial]&&initial!=='orders')open(initial);else closeAll();
+})();
+</script>
+
 </body></html>
