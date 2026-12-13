@@ -55,7 +55,7 @@ async function createSecurityBackup(env,reason){
  let raw;try{raw=Uint8Array.from(atob(env.BACKUP_ENCRYPTION_KEY),c=>c.charCodeAt(0))}catch{throw new Error('Invalid backup encryption key')}
  if(raw.length!==32)throw new Error('Backup encryption key must be 32 bytes (base64)');
  const tables=(await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all()).results||[];
- const excluded=new Set(['sessions','security_rate_limits']);
+ const excluded=new Set(['sessions','customer_sessions','customer_email_otps','security_rate_limits']);
  const backup={format:'SFV-ENCRYPTED-DB-BACKUP-V1',created_at:new Date().toISOString(),reason,tables:{}};
  let total=0;
  for(const item of tables){
@@ -285,7 +285,7 @@ export async function onRequest({request,env}) {
    const exists=await env.DB.prepare('SELECT 1 ok FROM orders WHERE lower(trim(customer_email))=? LIMIT 1').bind(email).first();
    if(!exists){await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('لم نعثر على طلب مرتبط بهذا البريد.',404)}
    const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),expires=Date.now()+30*24*60*60*1000;
-   await env.DB.batch([env.DB.prepare('INSERT INTO customer_sessions(token_hash,email,expires_at,created_at) VALUES(?,?,?,?)').bind(await digest(token),email,expires,new Date().toISOString()),env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email)]);
+   await env.DB.batch([env.DB.prepare('DELETE FROM customer_sessions WHERE expires_at<=?').bind(Date.now()),env.DB.prepare('INSERT INTO customer_sessions(token_hash,email,expires_at,created_at) VALUES(?,?,?,?)').bind(await digest(token),email,expires,new Date().toISOString()),env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email)]);
    const headers=new Headers({'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','set-cookie':'sfv_customer_session='+token+'; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000'});
    return new Response(JSON.stringify({ok:true,email}),{headers});
   }
