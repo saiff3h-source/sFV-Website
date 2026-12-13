@@ -14,9 +14,13 @@ let me=null, data={}, staffAreaPermissionData=null, adminAssistantData=null, adm
 let pendingAdminAssistantCommand=null;
 const SFV_MENU_LABELS={home:'الرئيسية',staff:'الموظفون والصلاحيات',tasks:'المهام',departments:'الأقسام',rooms:'قاعات الفريق',orders:'طلبات العملاء',prices:'أسعار الباقات',miceAdmin:'إدارة تسوق للمستقبل',rewardsSettings:'إعدادات النقاط',customers:'إدارة العملاء',reviews:'التقييمات',suggestions:'الاقتراحات',accounts:'إدارة الحسابات',attendance:'الحضور والانصراف',leaves:'الإجازات',finance:'الخزنة المالية',files:'ملفات الموظفين',invoices:'الفواتير',reports:'تقارير الأداء',audit:'سجل الرقابة',assistant:'مساعد الإدارة',ownerGuidance:'سجل توجيه الرئيس التنفيذي',ownerDashboard:'لوحة أداء الشركة',staffMonitor:'متابعة الموظفين',businessAnalytics:'التوقعات والأرباح',secretAgent:'وحدة المتابعة الخاصة',secretStaff:'الموظفون السريون',marketPrices:'مراجعة أسعار السوق',ownerData:'السجل التنفيذي السري',roleLab:'مختبر صلاحيات الرتب',secretRoom:'الغرفة السرية العليا',customerSuggestions:'اقتراحات العملاء',customerEngagement:'تفاعل العملاء',customerFeatureRequests:'طلبات أدوات العملاء'};
 updateSFVClock();setInterval(updateSFVClock,30000);
-const sfvPerformance={samples:[],slow:[],lastApiMs:0,failures:0,requests:0};
-function sfvPerformanceSensor(path,elapsed,ok){
- sfvPerformance.lastApiMs=Math.round(elapsed);sfvPerformance.requests++;if(!ok)sfvPerformance.failures++;
+const sfvPerformance={samples:[],slow:[],failures:[],lastApiMs:0,requests:0};
+function sfvPerformanceSensor(path,elapsed,ok,status=0){
+ sfvPerformance.lastApiMs=Math.round(elapsed);sfvPerformance.requests++;
+ if(!ok){
+  sfvPerformance.failures.unshift({path:String(path||'طلب').slice(0,70),status:Number(status)||0,at:Date.now()});
+  if(sfvPerformance.failures.length>8)sfvPerformance.failures.pop();
+ }
  sfvPerformance.samples.push(elapsed);if(sfvPerformance.samples.length>30)sfvPerformance.samples.shift();
  if(elapsed>1200){sfvPerformance.slow.push({path:String(path).slice(0,40),ms:Math.round(elapsed),at:Date.now()});if(sfvPerformance.slow.length>8)sfvPerformance.slow.shift()}
  const el=$('performanceStatus');
@@ -24,9 +28,10 @@ function sfvPerformanceSensor(path,elapsed,ok){
   const conn=navigator.connection||navigator.mozConnection||navigator.webkitConnection;
   const net=conn?.effectiveType?(' · '+conn.effectiveType):'';
   const latest=Math.round(elapsed),pathLabel=String(path||'طلب').slice(0,24);
-  const failed=sfvPerformance.failures?(' · أخطاء '+sfvPerformance.failures):'';
+  const failed=sfvPerformance.failures.length?' · طلبات فاشلة '+sfvPerformance.failures.length:'';
   el.textContent='مستشعر الإدارة: '+(!ok?'تعذر الاتصال':latest<450?'سريع':latest<1200?'مستقر':'بطيء')+' · '+latest+'ms'+net+failed;
-  el.title='زمن آخر طلب API ('+pathLabel+'). هذا قياس فعلي يشمل اتصال الشبكة؛ قد يتأثر بنوع الشبكة وبعد الخادم.';
+  const details=sfvPerformance.failures.slice(0,5).map(f=>f.path+' ('+(f.status?'HTTP '+f.status:'اتصال')+')').join('؛ ');
+  el.title='زمن آخر طلب API ('+pathLabel+'). الطلبات الفاشلة الأخيرة: '+(details||'لا توجد')+'. القياس يشمل اتصال الشبكة وبعد الخادم.';
   el.style.color=!ok?'#ff8585':latest<450?'#55e6c1':latest<1200?'#c5f36a':'#ff8585';
  }
 }
@@ -64,7 +69,7 @@ async function api(path,opts={}){
  }catch(error){
   if(!response)sfvReportFault('مشكلة اتصال',error?.message||'تعذر الاتصال بالخادم',path);
   throw error;
- }finally{sfvPerformanceSensor(path,performance.now()-started,!!response?.ok)}
+ }finally{sfvPerformanceSensor(path,performance.now()-started,!!response?.ok,response?.status||0)}
 }
 function msg(t,err=false){$('authMsg').innerHTML='<div class="notice '+(err?'error':'')+'">'+esc(t)+'</div>'}
 function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
