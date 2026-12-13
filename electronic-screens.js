@@ -22,6 +22,19 @@
    .sfv-electronic-toolbar button,.sfv-screen-nav button{border:1px solid #9c8148;border-radius:9px;padding:9px 13px;background:#24333b;color:#fff;cursor:pointer}
    .sfv-screen-nav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}
    .sfv-screen-nav button[aria-current="page"]{background:#b89a56;color:#111;font-weight:800}
+   .sfv-electronic-screen{padding:0}
+   .sfv-electronic-window{width:100vw;height:100dvh;max-width:none;border-radius:0;padding:16px 22px}
+   .sfv-screen-home{grid-template-columns:minmax(230px,.75fr) minmax(0,1.8fr);min-height:calc(100dvh - 130px)}
+   .sfv-metric-board{margin:14px 0;padding:16px;border:1px solid #b89a5666;border-radius:16px;background:linear-gradient(145deg,#172630,#101820)}
+   .sfv-metric-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;color:#f3d58a;font-weight:800}
+   .sfv-metric-heading small{font-size:11px;color:#aebdc5;font-weight:400}
+   .sfv-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+   .sfv-metric-card{position:relative;overflow:hidden;min-height:105px;padding:13px;border:1px solid #47606c;border-radius:12px;background:linear-gradient(145deg,#223844,#15232c)}
+   .sfv-metric-card small{display:block;color:#c1cdd2;font-size:12px}
+   .sfv-metric-card b{display:block;margin-top:8px;color:#f4d58c;font-size:22px;overflow-wrap:anywhere}
+   .sfv-metric-icon{float:left;color:#e5c477;font-size:20px}
+   .sfv-metric-card i{position:absolute;bottom:0;right:0;height:3px;width:var(--bar);background:linear-gradient(90deg,#4a9aa4,#d9b66b);box-shadow:0 0 12px #d9b66b66}
+   @media(max-width:700px){.sfv-electronic-window{padding:8px}.sfv-screen-home{grid-template-columns:minmax(155px,.7fr) minmax(0,1.3fr);min-height:calc(100dvh - 110px);gap:8px}.sfv-screen-stage{min-height:300px;grid-row:auto}.sfv-screen-identity{grid-row:auto;padding:10px}.sfv-screen-identity img{width:70px;height:70px}.sfv-screen-identity h2{font-size:18px}.sfv-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sfv-metric-card{min-height:82px;padding:9px}.sfv-metric-card b{font-size:17px}.sfv-screen-nav{flex-wrap:nowrap;overflow-x:auto}.sfv-screen-nav button{white-space:nowrap}}
    .sfv-screen-home{text-align:center;padding:18px 12px 12px;display:grid;grid-template-columns:minmax(220px,.85fr) minmax(0,1.7fr);align-items:center;gap:18px;direction:rtl;min-height: min(66vh,620px)}
    .sfv-screen-identity{padding:18px;border:1px solid rgba(197,164,93,.45);border-radius:18px;background:linear-gradient(145deg,#1b2b35,#111a22);box-shadow:0 12px 34px #0007}
    .sfv-screen-stage{position:relative;min-height:390px;overflow:hidden;border:1px solid rgba(197,164,93,.4);border-radius:20px;background:radial-gradient(ellipse at 50% 45%,#294553 0%,#15252f 45%,#0c141b 100%);perspective:900px;isolation:isolate}
@@ -98,6 +111,40 @@
   copy.querySelectorAll('.hidden').forEach(n=>{if(n!==copy)n.remove()});
   return copy;
  }
+ function metricCards(panel){
+  const d=typeof data!=='undefined'&&data&&typeof data==='object'?data:{};
+  const text=(panelTitle(panel)+' '+(currentPerson().department_name||'')).toLowerCase();
+  const pick=(keys)=>{for(const k of keys){const v=d[k];if(Array.isArray(v))return v;}return null};
+  const count=(keys)=>{const a=pick(keys);return a?String(a.length):'غير متاح'};
+  const sum=(keys,fields)=>{const a=pick(keys);if(!a)return 'غير متاح';let found=false,total=0;for(const item of a){for(const field of fields){const n=Number(item?.[field]);if(Number.isFinite(n)&&item?.[field]!==''&&item?.[field]!=null){total+=n;found=true;break}}}return found?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(total):'غير متاح'};
+  const cards=[];
+  const add=(label,value,icon)=>cards.push({label,value,icon});
+  if(/إيراد|ايراد|مالية|حساب|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(text)){
+   add('عدد الإيرادات',count(['revenues','income','incomes','sales','payments']),'↗');
+   add('إجمالي الإيرادات',sum(['revenues','income','incomes','sales','payments'],['amount','total','value','price']),'◈');
+   add('عدد المصروفات',count(['expenses','costs','purchases']),'↘');
+   add('إجمالي المصروفات',sum(['expenses','costs','purchases'],['amount','total','value','price']),'◇');
+   add('عدد الخسائر',count(['losses','financial_losses']),'!');
+   add('إجمالي الخسائر',sum(['losses','financial_losses'],['amount','total','value','price']),'△');
+   add('الفواتير',count(['invoices','bills']),'▤');
+  }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(text)){
+   add('المنتجات',count(['products','items']),'▦');add('الطلبات',count(['orders','purchases','sales']),'▤');
+   add('إجمالي المبيعات',sum(['orders','sales'],['total','amount','price']),'↗');add('المخزون',count(['inventory','stock']),'▣');
+   add('المرتجعات',count(['returns','refunds']),'↶');
+  }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(text)){
+   add('الحملات الإعلانية',count(['campaigns','ads','advertisements']),'✧');add('طلبات الإعلان',count(['ad_requests','advertising_requests']),'▤');
+   add('المحتوى المنشور',count(['posts','published_posts','content']),'▧');add('الزيارات',count(['visitors','visits','traffic']),'◉');
+  }else if(/موظف|موارد|شؤون|إدار|ادار|رئيس|تنفيذ|رقاب|مراقب|أمن|امن|صلاح/.test(text)){
+   add('الموظفون النشطون',String(Array.isArray(d.staff)?d.staff.filter(s=>s.active!==false&&!s.terminated_at).length:'غير متاح'),'♙');
+   add('إجمالي المهام',count(['tasks']),'▦');add('المهام المكتملة',String(Array.isArray(d.tasks)?d.tasks.filter(t=>/مكتملة|completed|done/i.test(String(t.status||''))).length:'غير متاح'),'✓');
+   add('المهام قيد التنفيذ',String(Array.isArray(d.tasks)?d.tasks.filter(t=>! /مكتملة|completed|done|ملغاة|cancel/i.test(String(t.status||''))).length:'غير متاح'),'◷');
+   add('طلبات العملاء',count(['client_requests','requests']),'▤');add('الحضور',count(['attendance','attendances']),'◷');
+  }else{
+   add('المهام',count(['tasks']),'▦');add('الموظفون',count(['staff']),'♙');add('طلبات العملاء',count(['client_requests','requests']),'▤');
+   add('الزوار',count(['visitors','visits']),'◉');add('المنتجات',count(['products']),'▣');
+  }
+  return '<div class="sfv-metric-board"><div class="sfv-metric-heading"><span>مؤشرات '+escText(panelTitle(panel))+'</span><small>الأرقام من البيانات المتاحة فقط</small></div><div class="sfv-metric-grid">'+cards.map((x,i)=>'<article class="sfv-metric-card"><span class="sfv-metric-icon">'+x.icon+'</span><small>'+escText(x.label)+'</small><b>'+escText(x.value)+'</b><i style="--bar:'+Math.max(18,Math.min(100,((i*19+43)%91)))+'%"></i></article>').join('')+'</div></div>';
+ }
  function renderScreen(){
   if(!activePanel)return;
   const p=currentPerson(),title=panelTitle(activePanel);
@@ -110,7 +157,7 @@
   const context=(title+' '+department).toLowerCase();
   const category=/مال|محاسب|فاتور|ميزان/.test(context)?'المالية والتحليل':/مهم|تنفيذ|عملي|task/.test(context)?'إدارة المهام والتنفيذ':/مراقب|رقاب|أمن|صلاح/.test(context)?'الرقابة والامتثال':/تسويق|إعلان|محتو/.test(context)?'الإبداع والتسويق':/متجر|مخزون|منتج|بيع/.test(context)?'التجارة والمنتجات':'الإدارة والتنسيق';
   const visual=/مال|محاسب|فاتور|ميزان/.test(context)?'◈':/مهم|تنفيذ|عملي|task/.test(context)?'▦':/مراقب|رقاب|أمن|صلاح/.test(context)?'⬡':/تسويق|إعلان|محتو/.test(context)?'✧':'⬢';
-  content.innerHTML='<div class="sfv-screen-home"><div class="sfv-screen-stage" aria-label="مشهد هندسي ثلاثي الأبعاد متحرك"><div class="sfv-3d-object sfv-3d-ring"></div><div class="sfv-3d-object sfv-3d-ring ring-two"></div><div class="sfv-3d-object sfv-3d-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sfv-3d-object sfv-3d-orb"></div><div class="sfv-scene-caption"><span>'+visual+' '+escText(category)+'</span><span>المجال: '+escText(department)+'</span><span>لوحة القسم</span></div></div><div class="sfv-screen-identity">'+(image?'<img alt="الصورة الشخصية" src="'+image+'">':'<div aria-label="لا توجد صورة شخصية" style="width:112px;height:112px;margin:auto;border-radius:50%;border:3px solid #c5a45d;background:#203744;display:grid;place-items:center;font-size:40px">👤</div>')+'<h2>'+name+'</h2><p>'+rank+'</p><p>'+escText(department)+'</p><p style="margin-top:20px;color:#d4bd86">واجهة تفاعلية ثلاثية الأبعاد</p><button type="button" data-screen-view="profile" style="margin-top:12px;border:1px solid #c5a45d;border-radius:10px;padding:12px 24px;background:#b89a56;color:#111;font-weight:800">بياناتك</button></div></div>';
+  content.innerHTML=metricCards(activePanel)+'<div class="sfv-screen-home"><div class="sfv-screen-stage" aria-label="مشهد هندسي ثلاثي الأبعاد متحرك"><div class="sfv-3d-object sfv-3d-ring"></div><div class="sfv-3d-object sfv-3d-ring ring-two"></div><div class="sfv-3d-object sfv-3d-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sfv-3d-object sfv-3d-orb"></div><div class="sfv-scene-caption"><span>'+visual+' '+escText(category)+'</span><span>المجال: '+escText(department)+'</span><span>لوحة القسم</span></div></div><div class="sfv-screen-identity">'+(image?'<img alt="الصورة الشخصية" src="'+image+'">':'<div aria-label="لا توجد صورة شخصية" style="width:112px;height:112px;margin:auto;border-radius:50%;border:3px solid #c5a45d;background:#203744;display:grid;place-items:center;font-size:40px">👤</div>')+'<h2>'+name+'</h2><p>'+rank+'</p><p>'+escText(department)+'</p><p style="margin-top:20px;color:#d4bd86">واجهة تفاعلية ثلاثية الأبعاد</p><button type="button" data-screen-view="profile" style="margin-top:12px;border:1px solid #c5a45d;border-radius:10px;padding:12px 24px;background:#b89a56;color:#111;font-weight:800">بياناتك</button></div></div>';
  }
  function openScreen(panel){if(!panel||panel.classList.contains('hidden'))return;activePanel=panel;activeView='home';ensureScreen();renderScreen();document.getElementById('sfvElectronicScreen').classList.add('is-open');document.body.style.overflow='hidden'}
  function closeScreen(){const root=document.getElementById('sfvElectronicScreen');if(root)root.classList.remove('is-open');document.body.style.overflow='';activePanel=null}
