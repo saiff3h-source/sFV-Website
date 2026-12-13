@@ -180,11 +180,16 @@
    kind='people';areaName='منطقة شؤون الموظفين';chartTitle='القوى العاملة والحضور';
    add('الموظفون النشطون',owner||deputy||manager?String(activeStaff.length):'غير متاح','ضمن نطاق القسم المصرح');
    add('الموظفون الظاهرون',owner||deputy||manager?String(scopedStaff.length):'غير متاح','حسب الرتبة');
-   const attendance=Array.isArray(d.attendance)?d.attendance:null,leaves=Array.isArray(d.leaves)?d.leaves:null;
-   add('سجلات الحضور',attendance?String(attendance.length):'غير متاح','سجلات متاحة');
-   add('طلبات الإجازة',leaves?String(leaves.length):'غير متاح','طلبات متاحة');
-   chartMarkup=attendance?bars('حالة سجلات الحضور',[['مسجلة',attendance.length]]):unavailable('الحضور والانصراف','لا يتوفر مصدر حضور مؤكد في البيانات المحملة.');
-   chartMarkup+=leaves?bars('طلبات الإجازة',[['طلبات',leaves.length]]):unavailable('الإجازات','لا تتوفر بيانات الإجازات في مصدر الشاشة الحالي.');
+   const attendance=Array.isArray(metricSources.attendance?.records)?metricSources.attendance.records:null;
+   const leaves=Array.isArray(metricSources.leaves?.requests)?metricSources.leaves.requests:null;
+   const own=attendance?.filter(x=>String(x.user_id)===String(me?.id))||[];
+   const present=own.filter(x=>x.kind==='حضور').length,checkout=own.filter(x=>x.kind==='انصراف').length,absent=own.filter(x=>x.kind==='غياب').length;
+   add('حركات الحضور اليوم',attendance?String(attendance.length):'غير متاح','حسب نطاق صلاحيتك');
+   add('تسجيلات حضورك',attendance?String(present):'غير متاح','اليوم');
+   add('تسجيلات انصرافك',attendance?String(checkout):'غير متاح','اليوم');
+   add('طلبات الإجازة',leaves?String(leaves.length):'غير متاح','ضمن صلاحيتك');
+   chartMarkup=attendance?bars('حالة الحضور اليوم',[['حضور',attendance.filter(x=>x.kind==='حضور').length],['انصراف',attendance.filter(x=>x.kind==='انصراف').length],['غياب',attendance.filter(x=>x.kind==='غياب').length]]):unavailable('الحضور والانصراف','تعذر تحميل سجلات الحضور من الخادم.');
+   chartMarkup+=leaves?bars('حالة طلبات الإجازة',[['قيد المراجعة',leaves.filter(x=>x.status==='قيد المراجعة').length],['مقبولة',leaves.filter(x=>x.status==='مقبولة').length],['مرفوضة',leaves.filter(x=>x.status==='مرفوضة').length]]):unavailable('الإجازات','تعذر تحميل طلبات الإجازة من الخادم.');
   }else if(['tasks','ownerGuidance','reports','audit','roleLab'].includes(id)||/مهام|تقارير|رقابة|توجيه|صلاحيات|تدقيق/.test(context)){
    kind='tasks';areaName='منطقة الإدارة والتنفيذ';chartTitle='متابعة التكليف والإنجاز';
    add('إجمالي المهام',String(scopedTasks.length),'المهام ضمن نطاقك');
@@ -236,12 +241,16 @@
   return '<section class="sfv-analytics-board sfv-analytics-'+kind+'"><header class="sfv-analytics-head"><div><h3>'+escText(areaName)+' · '+escText(title)+'</h3><small>'+escText(person.department_name||'كل الأقسام')+' — '+escText(roleLabel)+'</small></div><span class="sfv-live-mark">لوحة متخصصة</span></header><div class="sfv-analytics-kpis">'+cards.map((x,i)=>'<article class="sfv-analytics-kpi"><small>'+escText(x.label)+'</small><strong>'+escText(x.value)+'</strong><span>'+escText(x.sub)+'</span><i class="sfv-kpi-spark sfv-kpi-spark-'+i+'"></i></article>').join('')+'</div><div class="sfv-analytics-charts">'+chartMarkup+'</div><p class="sfv-analytics-foot">محتوى هذه اللوحة ووظائفها مخصصان لهذه المنطقة والقسم والرتبة. البيانات غير المتاحة لا تُستبدل بأرقام تقديرية.</p></section>';
  }
  async function loadMetricSources(){
-  if(me?.role!=='owner')return;
+  const jobs=[api('attendance'),api('leaves')];
+  if(me?.role==='owner')jobs.push(api('finance'),api('invoices'),api('orders'),api('owner-summary'));
   try{
-   const [finance,invoices,orders,summary]=await Promise.all([api('finance'),api('invoices'),api('orders'),api('owner-summary')]);
-   metricSources={finance,invoices,orders,summary};
+   const result=await Promise.allSettled(jobs);
+   metricSources={attendance:result[0].status==='fulfilled'?result[0].value:null,leaves:result[1].status==='fulfilled'?result[1].value:null};
+   if(me?.role==='owner'){
+    ['finance','invoices','orders','summary'].forEach((key,i)=>{const item=result[i+2];metricSources[key]=item?.status==='fulfilled'?item.value:null});
+   }
    if(activePanel&&activeView!=='profile')renderScreen();
-  }catch(error){metricSources={};console.warn('تعذر تحميل مؤشرات الإدارة:',error?.message||error)}
+  }catch(error){console.warn('تعذر تحديث مؤشرات الشاشة:',error?.message||error)}
  }
  function renderScreen(){
   if(!activePanel)return;
