@@ -23,7 +23,7 @@
    .sfv-screen-nav{display:flex;gap:8px;flex-wrap:wrap;padding:12px 0}
    .sfv-screen-nav button[aria-current="page"]{background:#b89a56;color:#111;font-weight:800}
    .sfv-electronic-screen{padding:0}
-   .sfv-electronic-window{width:100vw;height:100dvh;max-width:none;border-radius:0;padding:16px 22px}
+   .sfv-electronic-window{width:min(1080px,92vw);height:min(82vh,720px);max-width:1080px;border-radius:16px;padding:12px 16px}
    .sfv-screen-home{grid-template-columns:minmax(230px,.75fr) minmax(0,1.8fr);min-height:calc(100dvh - 130px)}
    .sfv-metric-board{margin:14px 0;padding:16px;border:1px solid #b89a5666;border-radius:16px;background:linear-gradient(145deg,#172630,#101820)}
    .sfv-metric-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;color:#f3d58a;font-weight:800}
@@ -65,7 +65,7 @@
    .sfv-electronic-copy{display:block!important;visibility:visible!important;max-height:none!important;overflow:visible!important;padding:10px 0}
    .sfv-electronic-copy .sfv-profile-tools{display:none!important}
    .sfv-electronic-copy img{max-width:100%;object-fit:contain}
-   @media(max-width:600px){.sfv-electronic-screen{padding:5px}.sfv-electronic-window{height:96vh;padding:10px}.sfv-electronic-toolbar h2{font-size:16px}.sfv-screen-home{padding:18px 6px}}
+   @media(max-width:700px){.sfv-electronic-screen{padding:0}.sfv-electronic-window{width:94vw;height:82vh;max-width:94vw;border-radius:14px;padding:9px}.sfv-electronic-toolbar{top:-9px}.sfv-electronic-toolbar h2{font-size:15px}.sfv-screen-home{padding:10px 5px;min-height:0}.sfv-screen-stage{min-height:210px}.sfv-screen-identity img{width:72px;height:72px}.sfv-screen-identity h2{font-size:17px}.sfv-metric-board{padding:9px;margin:8px 0}.sfv-metric-card{min-height:70px;padding:7px}.sfv-metric-card b{font-size:15px}}
   `;
   document.head.appendChild(style);
  }
@@ -152,7 +152,7 @@
   document.querySelectorAll('#sfvElectronicScreen [data-screen-view]').forEach(b=>{if(b.dataset.screenView===activeView)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   const content=document.getElementById('sfvElectronicContent');
   if(activeView==='profile'){content.innerHTML='<h3>بياناتك الشخصية والوظيفية</h3>'+profileView();return}
-  if(activeView==='section'){content.replaceChildren(makeSnapshot(activePanel));return}
+  if(activeView==='section'){content.innerHTML=metricCards(activePanel)+'<p class="muted" style="margin:10px 2px">ملخص مؤشرات هذا القسم فقط؛ لا يعرض صفحات الموقع أو محتواها الكامل.</p>';return}
   const image=photoFor(p),name=escText(p.name||me?.name||'الموظف'),rank=escText(typeof roleName==='function'?roleName(p.role||me?.role):(p.role||me?.role||'')),department=p.department_name||me?.department_name||'كل الأقسام';
   const context=(title+' '+department).toLowerCase();
   const category=/مال|محاسب|فاتور|ميزان/.test(context)?'المالية والتحليل':/مهم|تنفيذ|عملي|task/.test(context)?'إدارة المهام والتنفيذ':/مراقب|رقاب|أمن|صلاح/.test(context)?'الرقابة والامتثال':/تسويق|إعلان|محتو/.test(context)?'الإبداع والتسويق':/متجر|مخزون|منتج|بيع/.test(context)?'التجارة والمنتجات':'الإدارة والتنسيق';
