@@ -33,7 +33,19 @@
    .sfv-metric-card small{display:block;color:#c1cdd2;font-size:12px}
    .sfv-metric-card b{display:block;margin-top:8px;color:#f4d58c;font-size:22px;overflow-wrap:anywhere}
    .sfv-metric-icon{float:left;color:#e5c477;font-size:20px}
-   .sfv-metric-card i{position:absolute;bottom:0;right:0;height:3px;width:var(--bar);background:linear-gradient(90deg,#4a9aa4,#d9b66b);box-shadow:0 0 12px #d9b66b66}
+
+   .sfv-metric-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;min-height:132px;perspective:600px}
+   .sfv-metric-shape{width:70px;height:70px;display:grid;place-items:center;position:relative;transform-style:preserve-3d;animation:sfvMetricFloat 4.8s ease-in-out infinite}
+   .sfv-metric-shape:before{content:'';position:absolute;inset:6px;border:1px solid #f0d58e;background:linear-gradient(145deg,#d6b66b55,#2b829066);box-shadow:inset 0 0 18px #d6b66b33,0 0 20px #d6b66b22}
+   .sfv-metric-shape span{position:relative;z-index:1;max-width:64px;color:#fff1c7;font-size:13px;font-weight:900;overflow-wrap:anywhere;text-shadow:0 2px 8px #000}
+   .sfv-metric-sphere .sfv-metric-shape:before{border-radius:50%;transform:rotateY(25deg) rotateX(25deg)}
+   .sfv-metric-cube .sfv-metric-shape:before{transform:rotateX(28deg) rotateY(38deg)}
+   .sfv-metric-diamond .sfv-metric-shape:before{transform:rotate(45deg) scale(.82);border-radius:8px}
+   .sfv-metric-prism .sfv-metric-shape:before{clip-path:polygon(50% 0,100% 100%,0 100%);border-radius:8px}
+   .sfv-metric-ring .sfv-metric-shape:before{border-radius:50%;border-width:8px;background:transparent;box-shadow:0 0 16px #d6b66b66}
+   .sfv-metric-card small{font-weight:700;color:#f1dfb5}
+   @keyframes sfvMetricFloat{0%,100%{transform:translateY(0) rotateY(-8deg)}50%{transform:translateY(-7px) rotateY(12deg)}}
+   @media(prefers-reduced-motion:reduce){.sfv-metric-shape{animation:none!important}}
    @media(max-width:700px){.sfv-electronic-window{padding:8px}.sfv-screen-home{grid-template-columns:minmax(155px,.7fr) minmax(0,1.3fr);min-height:calc(100dvh - 110px);gap:8px}.sfv-screen-stage{min-height:300px;grid-row:auto}.sfv-screen-identity{grid-row:auto;padding:10px}.sfv-screen-identity img{width:70px;height:70px}.sfv-screen-identity h2{font-size:18px}.sfv-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sfv-metric-card{min-height:82px;padding:9px}.sfv-metric-card b{font-size:17px}.sfv-screen-nav{flex-wrap:nowrap;overflow-x:auto}.sfv-screen-nav button{white-space:nowrap}}
    .sfv-screen-home{text-align:center;padding:18px 12px 12px;display:grid;grid-template-columns:minmax(220px,.85fr) minmax(0,1.7fr);align-items:center;gap:18px;direction:rtl;min-height: min(66vh,620px)}
    .sfv-screen-identity{padding:18px;border:1px solid rgba(197,164,93,.45);border-radius:18px;background:linear-gradient(145deg,#1b2b35,#111a22);box-shadow:0 12px 34px #0007}
@@ -113,37 +125,56 @@
  }
  function metricCards(panel){
   const d=typeof data!=='undefined'&&data&&typeof data==='object'?data:{};
-  const text=(panelTitle(panel)+' '+(currentPerson().department_name||'')).toLowerCase();
-  const pick=(keys)=>{for(const k of keys){const v=d[k];if(Array.isArray(v))return v;}return null};
-  const count=(keys)=>{const a=pick(keys);return a?String(a.length):'غير متاح'};
-  const sum=(keys,fields)=>{const a=pick(keys);if(!a)return 'غير متاح';let found=false,total=0;for(const item of a){for(const field of fields){const n=Number(item?.[field]);if(Number.isFinite(n)&&item?.[field]!==''&&item?.[field]!=null){total+=n;found=true;break}}}return found?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(total):'غير متاح'};
+  const person=currentPerson(),role=me?.role||person.role||'employee';
+  const title=(panelTitle(panel)+' '+(person.department_name||'')).toLowerCase();
+  const allStaff=Array.isArray(d.staff)?d.staff:[];
+  const allTasks=Array.isArray(d.tasks)?d.tasks:[];
+  const sameDepartment=(x)=>(
+   (person.department_id&&x.department_id===person.department_id)||
+   (person.department_name&&x.department_name===person.department_name)
+  );
+  const owner=role==='owner',executive=['owner','deputy_ceo'].includes(role);
+  const departmentManager=['manager'].includes(role);
+  const scopedStaff=owner||role==='deputy_ceo'?allStaff:
+   departmentManager?allStaff.filter(sameDepartment):[];
+  const scopedTasks=owner||role==='deputy_ceo'?allTasks:
+   departmentManager?allTasks.filter(t=>sameDepartment(t)||t.department_id===person.department_id):
+   allTasks.filter(t=>String(t.assignee_id)===String(me?.id));
+  const activeStaff=scopedStaff.filter(s=>s.active!==false&&!s.terminated_at);
+  const done=scopedTasks.filter(t=>t.status==='مكتملة'||/completed|done/i.test(String(t.status||'')));
+  const cancelled=scopedTasks.filter(t=>t.status==='ملغاة'||/cancel/i.test(String(t.status||'')));
+  const inProgress=scopedTasks.filter(t=>!done.includes(t)&&!cancelled.includes(t));
   const cards=[];
-  const add=(label,value,icon)=>cards.push({label,value,icon});
-  if(/إيراد|ايراد|مالية|حساب|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(text)){
-   add('عدد الإيرادات',count(['revenues','income','incomes','sales','payments']),'↗');
-   add('إجمالي الإيرادات',sum(['revenues','income','incomes','sales','payments'],['amount','total','value','price']),'◈');
-   add('عدد المصروفات',count(['expenses','costs','purchases']),'↘');
-   add('إجمالي المصروفات',sum(['expenses','costs','purchases'],['amount','total','value','price']),'◇');
-   add('عدد الخسائر',count(['losses','financial_losses']),'!');
-   add('إجمالي الخسائر',sum(['losses','financial_losses'],['amount','total','value','price']),'△');
-   add('الفواتير',count(['invoices','bills']),'▤');
-  }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(text)){
-   add('المنتجات',count(['products','items']),'▦');add('الطلبات',count(['orders','purchases','sales']),'▤');
-   add('إجمالي المبيعات',sum(['orders','sales'],['total','amount','price']),'↗');add('المخزون',count(['inventory','stock']),'▣');
-   add('المرتجعات',count(['returns','refunds']),'↶');
-  }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(text)){
-   add('الحملات الإعلانية',count(['campaigns','ads','advertisements']),'✧');add('طلبات الإعلان',count(['ad_requests','advertising_requests']),'▤');
-   add('المحتوى المنشور',count(['posts','published_posts','content']),'▧');add('الزيارات',count(['visitors','visits','traffic']),'◉');
-  }else if(/موظف|موارد|شؤون|إدار|ادار|رئيس|تنفيذ|رقاب|مراقب|أمن|امن|صلاح/.test(text)){
-   add('الموظفون النشطون',String(Array.isArray(d.staff)?d.staff.filter(s=>s.active!==false&&!s.terminated_at).length:'غير متاح'),'♙');
-   add('إجمالي المهام',count(['tasks']),'▦');add('المهام المكتملة',String(Array.isArray(d.tasks)?d.tasks.filter(t=>/مكتملة|completed|done/i.test(String(t.status||''))).length:'غير متاح'),'✓');
-   add('المهام قيد التنفيذ',String(Array.isArray(d.tasks)?d.tasks.filter(t=>! /مكتملة|completed|done|ملغاة|cancel/i.test(String(t.status||''))).length:'غير متاح'),'◷');
-   add('طلبات العملاء',count(['client_requests','requests']),'▤');add('الحضور',count(['attendance','attendances']),'◷');
+  const add=(label,value,shape)=>cards.push({label,value,shape});
+  if(/إيراد|ايراد|مالية|حساب|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(title)){
+   if(owner){
+    add('عدد الإيرادات','غير متاح','sphere');
+    add('إجمالي الإيرادات','غير متاح','diamond');
+    add('عدد المصروفات','غير متاح','cube');
+    add('إجمالي المصروفات','غير متاح','prism');
+    add('الفواتير','غير متاح','ring');
+    add('الرصيد المالي','غير متاح','sphere');
+   }else add('المؤشرات المالية','غير متاح','diamond');
+  }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(title)){
+   add('عدد المبيعات','غير متاح','cube');
+   add('إجمالي المبيعات','غير متاح','diamond');
+   add('الطلبات','غير متاح','sphere');
+   add('المنتجات','غير متاح','prism');
+   add('المرتجعات','غير متاح','ring');
+  }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(title)){
+   add('الحملات الإعلانية','غير متاح','prism');
+   add('طلبات الإعلان','غير متاح','cube');
+   add('المحتوى المنشور','غير متاح','diamond');
+   add('الزيارات','غير متاح','sphere');
   }else{
-   add('المهام',count(['tasks']),'▦');add('الموظفون',count(['staff']),'♙');add('طلبات العملاء',count(['client_requests','requests']),'▤');
-   add('الزوار',count(['visitors','visits']),'◉');add('المنتجات',count(['products']),'▣');
+   add('الموظفون النشطون',owner||role==='deputy_ceo'||departmentManager?String(activeStaff.length):'غير متاح','sphere');
+   add('إجمالي المهام',String(scopedTasks.length),'cube');
+   add('المهام المكتملة',String(done.length),'diamond');
+   add('المهام قيد التنفيذ',String(inProgress.length),'prism');
+   if(owner||role==='deputy_ceo'||departmentManager)add('موظفو القسم',String(activeStaff.length),'ring');
   }
-  return '<div class="sfv-metric-board"><div class="sfv-metric-heading"><span>مؤشرات '+escText(panelTitle(panel))+'</span><small>الأرقام من البيانات المتاحة فقط</small></div><div class="sfv-metric-grid">'+cards.map((x,i)=>'<article class="sfv-metric-card"><span class="sfv-metric-icon">'+x.icon+'</span><small>'+escText(x.label)+'</small><b>'+escText(x.value)+'</b><i style="--bar:'+Math.max(18,Math.min(100,((i*19+43)%91)))+'%"></i></article>').join('')+'</div></div>';
+  const shapeNames=['sphere','cube','diamond','prism','ring'];
+  return '<div class="sfv-metric-board"><div class="sfv-metric-heading"><span>المجسمات والمؤشرات — '+escText(panelTitle(panel))+'</span><small>تُعرض البيانات المسموح بها والمتاحة فقط</small></div><div class="sfv-metric-grid">'+cards.map((x,i)=>'<article class="sfv-metric-card sfv-metric-'+(shapeNames.includes(x.shape)?x.shape:'sphere')+'"><div class="sfv-metric-shape" aria-hidden="true"><span>'+escText(x.value)+'</span></div><small>'+escText(x.label)+'</small></article>').join('')+'</div></div>';
  }
  function renderScreen(){
   if(!activePanel)return;
