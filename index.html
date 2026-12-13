@@ -60,35 +60,11 @@ footer{border-color:#403522;background:#090a0d}
 @media(max-width:760px){.nav{height:auto;min-height:64px;flex-wrap:wrap;padding:10px 0}.nav .nav-small{font-size:11px;padding:7px 9px}.hero{padding-top:38px;gap:22px}.hero-card{padding:24px}.section-head h2{font-size:25px}.cards{gap:13px}.card{padding:19px;border-radius:17px}.product-actions{flex-direction:column}.product-actions .btn{width:100%}.cart-fab{bottom:12px;left:12px;max-width:calc(100vw - 24px)}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
-
-/* SFV interactive home dashboard */
-.sfv-home-dashboard{padding:30px 0 18px;scroll-margin-top:90px}
-.sfv-home-intro{text-align:center;margin:0 auto 22px;max-width:720px}
-.sfv-home-intro .eyebrow{letter-spacing:2px}.sfv-home-intro h2{font-size:clamp(25px,4vw,36px);margin:5px 0;color:#f3dfb3}.sfv-home-intro p{margin:0;color:var(--muted)}
-.sfv-home-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px}
-.sfv-home-tile{min-height:132px;padding:18px 12px;border:1px solid #5c4827;border-radius:18px;background:linear-gradient(145deg,#201d17,#111216);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;color:#f5e5bf;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}
-.sfv-home-tile:hover,.sfv-home-tile:focus-visible{transform:translateY(-3px);border-color:#e0bd70;box-shadow:0 12px 28px #0007;outline:none}
-.sfv-home-tile .tile-icon{width:48px;height:48px;display:grid;place-items:center;border:1px solid #80612d;border-radius:15px;background:#292217;color:#e8c777;font-size:25px}
-.sfv-home-tile strong{font-size:15px}.sfv-home-tile small{font-size:11px;color:#bdb39f}
-@media(max-width:760px){.sfv-home-dashboard{padding:22px 0 12px}.sfv-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.sfv-home-tile{min-height:118px;padding:13px 8px}.sfv-home-tile .tile-icon{width:43px;height:43px;font-size:22px}}
 </style>
 </head>
 <body class="customer-page-one">
 <header><div class="wrap nav"><a class="brand" href="#">SF <span>V</span></a><nav><a href="/store.html" class="btn secondary">المتجر</a><a href="#packages">الباقات</a><a href="#secondSection">تسوق للمستقبل</a><a href="#advisor">مساعد الباقة</a><a class="btn secondary" href="/customers.html" aria-label="الانتقال إلى الصفحة الثانية: منطقة العملاء">الصفحة الثانية</a><a href="/tracking.html">متابعة الطلب</a></nav><a class="btn secondary nav-small" href="/customers.html" aria-label="الانتقال إلى الصفحة الثانية: منطقة العملاء">الصفحة الثانية</a><a class="btn secondary nav-small" href="/admin/index.html">الدخول للإدارة</a><button class="btn secondary nav-small" onclick="openCart()">السلة (<span id="cartCount">0</span>)</button></div></header>
 <main class="wrap">
-<section class="sfv-home-dashboard" aria-label="القائمة الرئيسية التفاعلية">
-<div class="sfv-home-intro"><div class="eyebrow">SF V · YOUR EXPERIENCE</div><h2>اكتشف عالم SF V</h2><p>اختر القسم الذي تريد استكشافه، وستنتقل مباشرة إلى محتواه.</p></div>
-<div class="sfv-home-grid">
-<a class="sfv-home-tile" href="#packages"><span class="tile-icon">◇</span><strong>الباقات</strong><small>اكتشف الباقات الإعلانية</small></a>
-<a class="sfv-home-tile" href="#secondSection"><span class="tile-icon">▣</span><strong>التسوق</strong><small>تصفح المنتجات التقنية</small></a>
-<a class="sfv-home-tile" href="#storeSearch" onclick="setTimeout(()=>document.getElementById('storeSearch')?.focus(),250)"><span class="tile-icon">⌕</span><strong>البحث عن المنتجات</strong><small>ابحث عن المنتج الذي تريده</small></a>
-<button class="sfv-home-tile" type="button" onclick="openCart()"><span class="tile-icon">🛒</span><strong>سلة التسوق</strong><small>راجع اختياراتك</small></button>
-<a class="sfv-home-tile" href="/customers.html#rewards"><span class="tile-icon">☆</span><strong>نقاطي وأمنياتي</strong><small>تابع نقاطك وقائمة أمنياتك</small></a>
-<a class="sfv-home-tile" href="/customers.html#vip"><span class="tile-icon">♛</span><strong>عضوية VIP</strong><small>تفاصيل العضوية</small></a>
-<a class="sfv-home-tile" href="/customers.html#sfvClub"><span class="tile-icon">⬡</span><strong>نادي SF V</strong><small>اكتشف نادي العملاء</small></a>
-<a class="sfv-home-tile" href="/customers.html#customerCommunity"><span class="tile-icon">◎</span><strong>مجتمع العملاء</strong><small>شارك في المجتمع</small></a>
-<a class="sfv-home-tile" href="/customers.html#customerIdeas"><span class="tile-icon">✧</span><strong>التقييمات والاقتراحات</strong><small>شاركنا رأيك وفكرتك</small></a>
-</div></section>
 <section class="hero">
 <div><div class="eyebrow">متجر التقنية وخدمات SF V</div><h1>اختيارك التقني <em>يبدأ من هنا</em></h1><p>استكشف مكونات الكمبيوتر، واحفظ المنتجات وقارن بينها، واطلب عرض سعر وتأكيد التوفر والتوافق قبل الشراء. كما يمكنك التعرف على باقات SF V الإعلانية.</p><a class="btn" href="#secondSection">استكشف المنتجات</a></div>
 <div class="hero-card"><div class="eyebrow">تجربة تقنية أوضح</div><div class="big">SF V</div><h2>تسوق بثقة أكبر</h2><small>منتجات • مقارنة • طلب عرض سعر</small></div>
