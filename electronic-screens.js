@@ -2,7 +2,7 @@
  'use strict';
  const escText=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const panelTitle=panel=>panel.querySelector('h2,h3')?.textContent?.trim()||panel.id||'القسم';
- let activePanel=null,activeView='home';
+ let activePanel=null,activeView='home',metricSources={};
  function installStyles(){
   if(document.getElementById('sfvElectronicScreenStyles'))return;
   const style=document.createElement('style');style.id='sfvElectronicScreenStyles';
@@ -148,17 +148,20 @@
   const add=(label,value,shape)=>cards.push({label,value,shape});
   if(/إيراد|ايراد|مالية|حساب|محاسب|فاتور|ميزان|دخل|مصروف|ربح|خسار/.test(title)){
    if(owner){
-    add('عدد الإيرادات','غير متاح','sphere');
-    add('إجمالي الإيرادات','غير متاح','diamond');
-    add('عدد المصروفات','غير متاح','cube');
-    add('إجمالي المصروفات','غير متاح','prism');
-    add('الفواتير','غير متاح','ring');
-    add('الرصيد المالي','غير متاح','sphere');
+    const totals=metricSources.finance?.totals||{};
+    add('عدد الإيرادات',Array.isArray(metricSources.finance?.entries)?String(metricSources.finance.entries.filter(x=>x.kind==='إيراد').length):'غير متاح','sphere');
+    add('إجمالي الإيرادات',totals.income!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.income))+' ر.س':'غير متاح','diamond');
+    add('عدد المصروفات',Array.isArray(metricSources.finance?.entries)?String(metricSources.finance.entries.filter(x=>x.kind==='مصروف').length):'غير متاح','cube');
+    add('إجمالي المصروفات',totals.expenses!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.expenses))+' ر.س':'غير متاح','prism');
+    add('الفواتير',Array.isArray(metricSources.invoices?.invoices)?String(metricSources.invoices.invoices.length):'غير متاح','ring');
+    add('الرصيد المالي',totals.current_balance!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(totals.current_balance))+' ر.س':'غير متاح','sphere');
    }else add('المؤشرات المالية','غير متاح','diamond');
   }else if(/متجر|تسوق|مخزون|منتج|مبيعات|بيع|شراء/.test(title)){
-   add('عدد المبيعات','غير متاح','cube');
-   add('إجمالي المبيعات','غير متاح','diamond');
-   add('الطلبات','غير متاح','sphere');
+   const orders=Array.isArray(metricSources.orders?.orders)?metricSources.orders.orders:[];
+   const completed=orders.filter(x=>['مكتمل','تم التسليم'].includes(x.status));
+   add('عدد المبيعات',owner?String(completed.length):'غير متاح','cube');
+   add('قيمة الطلبات المسجلة',owner&&metricSources.summary?.order_total!=null?new Intl.NumberFormat('ar-SA',{maximumFractionDigits:2}).format(Number(metricSources.summary.order_total))+' ر.س':'غير متاح','diamond');
+   add('الطلبات',owner?String(orders.length):'غير متاح','sphere');
    add('المنتجات','غير متاح','prism');
    add('المرتجعات','غير متاح','ring');
   }else if(/تسويق|إعلان|اعلان|محتو|دعاية/.test(title)){
@@ -176,6 +179,14 @@
   const shapeNames=['sphere','cube','diamond','prism','ring'];
   return '<div class="sfv-metric-board"><div class="sfv-metric-heading"><span>المجسمات والمؤشرات — '+escText(panelTitle(panel))+'</span><small>تُعرض البيانات المسموح بها والمتاحة فقط</small></div><div class="sfv-metric-grid">'+cards.map((x,i)=>'<article class="sfv-metric-card sfv-metric-'+(shapeNames.includes(x.shape)?x.shape:'sphere')+'"><div class="sfv-metric-shape" aria-hidden="true"><span>'+escText(x.value)+'</span></div><small>'+escText(x.label)+'</small></article>').join('')+'</div></div>';
  }
+ async function loadMetricSources(){
+  if(me?.role!=='owner')return;
+  try{
+   const [finance,invoices,orders,summary]=await Promise.all([api('finance'),api('invoices'),api('orders'),api('owner-summary')]);
+   metricSources={finance,invoices,orders,summary};
+   if(activePanel&&activeView!=='profile')renderScreen();
+  }catch(error){metricSources={};console.warn('تعذر تحميل مؤشرات الإدارة:',error?.message||error)}
+ }
  function renderScreen(){
   if(!activePanel)return;
   const p=currentPerson(),title=panelTitle(activePanel);
@@ -190,7 +201,7 @@
   const visual=/مال|محاسب|فاتور|ميزان/.test(context)?'◈':/مهم|تنفيذ|عملي|task/.test(context)?'▦':/مراقب|رقاب|أمن|صلاح/.test(context)?'⬡':/تسويق|إعلان|محتو/.test(context)?'✧':'⬢';
   content.innerHTML=metricCards(activePanel)+'<div class="sfv-screen-home"><div class="sfv-screen-stage" aria-label="مشهد هندسي ثلاثي الأبعاد متحرك"><div class="sfv-3d-object sfv-3d-ring"></div><div class="sfv-3d-object sfv-3d-ring ring-two"></div><div class="sfv-3d-object sfv-3d-cube"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="sfv-3d-object sfv-3d-orb"></div><div class="sfv-scene-caption"><span>'+visual+' '+escText(category)+'</span><span>المجال: '+escText(department)+'</span><span>لوحة القسم</span></div></div><div class="sfv-screen-identity">'+(image?'<img alt="الصورة الشخصية" src="'+image+'">':'<div aria-label="لا توجد صورة شخصية" style="width:112px;height:112px;margin:auto;border-radius:50%;border:3px solid #c5a45d;background:#203744;display:grid;place-items:center;font-size:40px">👤</div>')+'<h2>'+name+'</h2><p>'+rank+'</p><p>'+escText(department)+'</p><p style="margin-top:20px;color:#d4bd86">واجهة تفاعلية ثلاثية الأبعاد</p><button type="button" data-screen-view="profile" style="margin-top:12px;border:1px solid #c5a45d;border-radius:10px;padding:12px 24px;background:#b89a56;color:#111;font-weight:800">بياناتك</button></div></div>';
  }
- function openScreen(panel){if(!panel||panel.classList.contains('hidden'))return;activePanel=panel;activeView='home';ensureScreen();renderScreen();document.getElementById('sfvElectronicScreen').classList.add('is-open');document.body.style.overflow='hidden'}
+ function openScreen(panel){if(!panel||panel.classList.contains('hidden'))return;activePanel=panel;activeView='home';metricSources={};ensureScreen();renderScreen();document.getElementById('sfvElectronicScreen').classList.add('is-open');document.body.style.overflow='hidden';void loadMetricSources()}
  function closeScreen(){const root=document.getElementById('sfvElectronicScreen');if(root)root.classList.remove('is-open');document.body.style.overflow='';activePanel=null}
  function addLaunchers(){document.querySelectorAll('main section.panel[id]').forEach(panel=>{if(panel.querySelector(':scope > .sfv-electronic-launch'))return;const btn=document.createElement('button');btn.type='button';btn.className='sfv-electronic-launch';btn.textContent='الشاشة الإلكترونية';btn.addEventListener('click',()=>openScreen(panel));panel.insertBefore(btn,panel.firstChild)})}
  function renderTaskStats(){
