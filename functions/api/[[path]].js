@@ -268,16 +268,16 @@ export async function onRequest({request,env}) {
    const customer=await env.DB.prepare('SELECT customer_name FROM orders WHERE lower(trim(customer_email))=? ORDER BY created_at DESC LIMIT 1').bind(email).first();
    if(customer){
     if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
-    const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0'),now=Date.now(),expires=now+10*60*1000;
+    const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',random=crypto.getRandomValues(new Uint8Array(4)),code=Array.from(random,x=>alphabet[x%alphabet.length]).join(''),now=Date.now(),expires=now+10*60*1000;
     await env.DB.prepare('INSERT INTO customer_email_otps(email,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').bind(email,await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY),expires,0,new Date(now).toISOString()).run();
-    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'رمز دخول عضوية SF V',text:'مرحباً '+String(customer.customer_name||'بك').slice(0,70)+'،\n\nرمز التحقق الخاص بك هو: '+code+'\n\nينتهي الرمز خلال 10 دقائق، ولا تشاركه مع أي شخص. إذا لم تطلب هذا الرمز فتجاهل الرسالة.'})});
+    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'SF V',text:'SF V\n'+code})});
     if(!mail.ok){console.error('SFV customer OTP email failed:',mail.status);await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('تعذر إرسال رمز التحقق حالياً. حاول لاحقاً.',503)}
    }
    return json({ok:true,message:'إذا كان هذا البريد مرتبطاً بطلب في SF V فسيصلك رمز تحقق خلال لحظات.'});
   }
   if(route==='customer-otp'&&sub==='verify'&&method==='POST'){
-   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),code=String(b.code||'').trim();
-   if(!validEmail(email)||!/^\d{6}$/.test(code))return fail('أدخل البريد ورمز التحقق المكوّن من 6 أرقام.');
+   const b=await body(request),email=String(b.email||'').trim().toLowerCase(),code=String(b.code||'').trim().toUpperCase();
+   if(!validEmail(email)||!/^[A-Z0-9]{4}$/.test(code))return fail('أدخل البريد ورمز التحقق المكوّن من 4 أحرف أو أرقام.');
    const row=await env.DB.prepare('SELECT code_hash,expires_at,attempts FROM customer_email_otps WHERE email=?').bind(email).first();
    if(!row||Number(row.expires_at)<Date.now()||Number(row.attempts)>=5)return fail('انتهت صلاحية الرمز أو لم يعد صالحاً. اطلب رمزاً جديداً.',401);
    const expected=await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY);
