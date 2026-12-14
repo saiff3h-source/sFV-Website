@@ -262,16 +262,18 @@ export async function onRequest({request,env}) {
   if(route==='customer-otp'&&method==='POST'){
    const b=await body(request),email=String(b.email||'').trim().toLowerCase(),ip=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!validEmail(email))return fail('أدخل بريداً إلكترونياً صحيحاً.');
-   const emailKey=await digest('customer-otp-email:'+email),ipKey=await digest('customer-otp-ip:'+ip);
-   if(await rateBlocked(env,emailKey,3,15*60*1000)||await rateBlocked(env,ipKey,12,15*60*1000))return fail('طلبات تحقق كثيرة. انتظر قليلاً ثم حاول مجدداً.',429);
-   await Promise.all([rateFailure(env,emailKey,3,15*60*1000),rateFailure(env,ipKey,12,15*60*1000)]);
    const customer=await env.DB.prepare('SELECT customer_name FROM orders WHERE lower(trim(customer_email))=? ORDER BY created_at DESC LIMIT 1').bind(email).first();
+   if(customer){
+    if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
+    const emailKey=await digest('customer-otp-v2-email:'+email),ipKey=await digest('customer-otp-v2-ip:'+ip),windowMs=10*60*1000;
+    if(await rateBlocked(env,emailKey,3,windowMs)||await rateBlocked(env,ipKey,10,windowMs))return fail('تم إرسال عدة رموز مؤخراً. انتظر قليلاً قبل طلب رمز جديد.',429);
    if(customer){
     if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
     const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',random=crypto.getRandomValues(new Uint8Array(4)),code=Array.from(random,x=>alphabet[x%alphabet.length]).join(''),now=Date.now(),expires=now+10*60*1000;
     await env.DB.prepare('INSERT INTO customer_email_otps(email,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').bind(email,await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY),expires,0,new Date(now).toISOString()).run();
     const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'SF V',text:'SF V\n\nعزيزي العميل،\n\nنشكرك على ثقتك واختيارك SF V. نحرص دائماً على تقديم تجربة آمنة وموثوقة، ويسعدنا خدمتك.\n\nرمز التحقق الخاص بك:\n'+code+'\n\nتنبيه أمني مهم:\nهذا الرمز صالح لمدة 10 دقائق فقط من وقت إصداره، وبعد انتهاء المدة ستحتاج إلى طلب رمز جديد. حفاظاً على أمان حسابك، يرجى عدم مشاركة هذا الرمز مع أي شخص، بما في ذلك من يدّعي أنه من فريق SF V. إذا لم تطلب هذا الرمز، فتجاهل هذه الرسالة.'})});
     if(!mail.ok){console.error('SFV customer OTP email failed:',mail.status);await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('تعذر إرسال رمز التحقق حالياً. حاول لاحقاً.',503)}
+    await Promise.all([rateFailure(env,emailKey,3,windowMs),rateFailure(env,ipKey,10,windowMs)]);
    }
    return json({ok:true,message:'إذا كان هذا البريد مرتبطاً بطلب في SF V فسيصلك رمز تحقق خلال لحظات.'});
   }
