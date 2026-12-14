@@ -270,7 +270,7 @@ export async function onRequest({request,env}) {
     if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
     const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',random=crypto.getRandomValues(new Uint8Array(4)),code=Array.from(random,x=>alphabet[x%alphabet.length]).join(''),now=Date.now(),expires=now+10*60*1000;
     await env.DB.prepare('INSERT INTO customer_email_otps(email,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at').bind(email,await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY),expires,0,new Date(now).toISOString()).run();
-    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'SF V',text:'SF V\n'+code})});
+    const mail=await fetch('https://api.resend.com/emails',{method:'POST',headers:{authorization:'Bearer '+env.RESEND_API_KEY,'content-type':'application/json'},body:JSON.stringify({from:env.ALERT_FROM,to:[email],subject:'SF V',text:'مرحباً\nSF V\n'+code})});
     if(!mail.ok){console.error('SFV customer OTP email failed:',mail.status);await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('تعذر إرسال رمز التحقق حالياً. حاول لاحقاً.',503)}
    }
    return json({ok:true,message:'إذا كان هذا البريد مرتبطاً بطلب في SF V فسيصلك رمز تحقق خلال لحظات.'});
