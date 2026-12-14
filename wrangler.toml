@@ -12,5 +12,3 @@ binding = "AI"
 
 [vars]
 ALERT_FROM = "SF V <onboarding@resend.dev>"
-
-[previews]
