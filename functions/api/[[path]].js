@@ -263,8 +263,6 @@ export async function onRequest({request,env}) {
    const b=await body(request),email=String(b.email||'').trim().toLowerCase(),ip=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!validEmail(email))return fail('أدخل بريداً إلكترونياً صحيحاً.');
    const customer=await env.DB.prepare('SELECT customer_name FROM orders WHERE lower(trim(customer_email))=? ORDER BY created_at DESC LIMIT 1').bind(email).first();
-   if(customer){
-    if(!env.RESEND_API_KEY||!env.ALERT_FROM)return fail('خدمة إرسال رمز التحقق غير مهيأة حالياً. تواصل مع خدمة العملاء.',503);
     const emailKey=await digest('customer-otp-v2-email:'+email),ipKey=await digest('customer-otp-v2-ip:'+ip),windowMs=10*60*1000;
     if(await rateBlocked(env,emailKey,3,windowMs)||await rateBlocked(env,ipKey,10,windowMs))return fail('تم إرسال عدة رموز مؤخراً. انتظر قليلاً قبل طلب رمز جديد.',429);
    if(customer){
