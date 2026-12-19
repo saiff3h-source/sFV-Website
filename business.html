@@ -27,7 +27,7 @@
 <article class="card"><h3>التخزين والنسخ الاحتياطي</h3><p class="muted">NAS ووحدات تخزين وحلول حفظ ملفات حسب عدد المستخدمين والسعة المطلوبة.</p></article>
 <article class="card"><h3>الأجهزة والملحقات المتخصصة</h3><p class="muted">ماسحات مستندات، قارئات باركود، شاشات متنقلة، أجهزة عرض وملحقات احترافية.</p></article>
 </div></section>
-<section id="quote"><div class="head"><h2>طلب عرض سعر للأفراد والشركات</h2><p class="muted">املأ المعلومات الأساسية ثم اضغط إرسال عبر واتساب.</p></div>
+<section id="quote"><div class="head"><h2>طلب عرض سعر للأفراد والشركات</h2><p class="muted">املأ المعلومات الأساسية ثم اضغط إرسال ليصل الطلب إلى نظام متابعة SF V.</p></div>
 <div class="formbox"><form id="businessQuoteForm"><div class="formgrid">
 <div class="field"><label for="contactName">اسم مسؤول التواصل *</label><input id="contactName" maxlength="80" required autocomplete="name" placeholder="الاسم"></div>
 <div class="field"><label for="organization">اسم المتجر / الشركة / الجهة *</label><input id="organization" maxlength="120" required placeholder="اسم الجهة"></div>
@@ -43,7 +43,7 @@
 <footer><div class="wrap">SF V · حلول تقنية للأفراد والأعمال · السعر والتوفر والتوافق تخضع للتأكيد قبل اعتماد الطلب.</div></footer>
 <script>
 const quoteForm=document.getElementById('businessQuoteForm');
-quoteForm.addEventListener('submit',event=>{event.preventDefault();if(!quoteForm.reportValidity())return;const val=id=>document.getElementById(id).value.trim();const lines=['طلب عرض سعر جديد - SF V','اسم مسؤول التواصل: '+val('contactName'),'الجهة: '+val('organization'),'نوع الجهة: '+val('entityType'),'المدينة: '+val('city'),'رقم التواصل: '+val('phone'),'الحل المطلوب: '+val('package'),'الكمية/عدد الموظفين: '+(val('quantity')||'غير محدد'),'النطاق المالي: '+val('budget'),'تفاصيل الاحتياج: '+val('details')];const url='https://wa.me/966579332951?text='+encodeURIComponent(lines.join('\n'));document.getElementById('formStatus').textContent='سيتم فتح واتساب لإرسال طلبك. راجع الرسالة قبل الإرسال.';window.open(url,'_blank','noopener,noreferrer')});
+quoteForm.addEventListener('submit',async event=>{event.preventDefault();if(!quoteForm.reportValidity())return;const val=id=>document.getElementById(id).value.trim();const button=quoteForm.querySelector('button[type="submit"]'),status=document.getElementById('formStatus');const details=['نوع الجهة: '+val('entityType'),'المدينة: '+val('city'),'الكمية/عدد الموظفين: '+(val('quantity')||'غير محدد'),'النطاق المالي التقريبي: '+val('budget'),'تفاصيل الاحتياج: '+val('details')].join('\\n');const payload={type:'product_question',product:val('package'),details,name:val('contactName')+' — '+val('organization'),contact:val('phone')};button.disabled=true;status.textContent='جارٍ تسجيل طلبك في نظام SF V…';try{const response=await fetch('/api/customer-feature-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.error||'تعذر تسجيل الطلب. حاول مرة أخرى.');quoteForm.reset();status.textContent=result.message||'تم تسجيل طلبك بنجاح. ستراجعه الإدارة.';}catch(error){status.textContent=error.message||'تعذر تسجيل الطلب. يمكنك المحاولة لاحقاً.';}finally{button.disabled=false}});
 document.querySelectorAll('[data-package]').forEach(link=>link.addEventListener('click',()=>{document.getElementById('package').value=link.dataset.package}));
 </script>
 </body></html>
