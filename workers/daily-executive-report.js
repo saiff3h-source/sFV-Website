@@ -62,7 +62,7 @@ export async function prepareReport(env, day) {
   ]);
 
   const [visitorToday, paidPurchases, staffAttendance, taskAssignments] = await Promise.all([
-    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE event_type='view' AND day_key=?", day),
+    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE event_type='view' AND created_at>=? AND created_at<?", start, end),
     first(env.DB, "SELECT COUNT(DISTINCT customer_phone) n,COALESCE(SUM(total),0) total FROM orders WHERE created_at>=? AND created_at<? AND status IN ('مدفوع','paid')", start, end),
     all(env.DB, `SELECT u.id,u.name,u.role,d.name department_name,
       (SELECT a.kind FROM attendance a WHERE a.user_id=u.id AND a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 1) attendance_kind,
