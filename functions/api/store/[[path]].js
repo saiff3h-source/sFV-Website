@@ -51,6 +51,18 @@ async function ensureStore(env){
   if(cat)await env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,NULL,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,new Date().toISOString(),new Date().toISOString()).run();
  }
 
+ // Verified manufacturer product images and exact model identities.
+ await env.DB.batch([
+  env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+   'شاشة Dell 24 بوصة للعمل','Dell','P2422H',
+   'https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/peripherals/monitors/p-series/p2422h/media-gallery/peripherals_monitor_p2422h_gallery_1.psd?chrss=full&fmt=png-alpha&hei=804&pscan=auto&qlt=100%2C1&resMode=sharp2&scl=1&size=808%2C804&wid=808',
+   'شاشة Dell P2422H مقاس 23.8 بوصة بدقة Full HD ولوحة IPS ومعدل تحديث 60Hz.','2026-12-20T00:00:00.000Z','SFV-CAT-MON24'),
+  env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+   'سماعة Logitech G435 اللاسلكية للألعاب','Logitech','G435',
+   'https://resource.logitechg.com/w_544%2Ch_466%2Car_7%3A6%2Cc_pad%2Cq_auto%2Cf_auto%2Cdpr_1.0/d_transparent.gif/content/dam/gaming/en/products/g435/2025/gallery/g435-3qtr-front-left-angle-black-gallery-1.png',
+   'سماعة Logitech G435 اللاسلكية بتقنيتي LIGHTSPEED وBluetooth.','2026-12-20T00:00:00.000Z','SFV-CAT-HEADSET')
+ ]);
+
  // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
