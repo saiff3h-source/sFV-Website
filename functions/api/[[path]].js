@@ -281,7 +281,7 @@ export async function onRequest({request,env}) {
    const row=await env.DB.prepare('SELECT code_hash,expires_at,attempts FROM customer_email_otps WHERE email=?').bind(email).first();
    if(!row||Number(row.expires_at)<Date.now()||Number(row.attempts)>=5)return fail('انتهت صلاحية الرمز أو لم يعد صالحاً. اطلب رمزاً جديداً.',401);
    const expected=await digest('sfv-customer-otp:'+email+':'+code+':'+env.RESEND_API_KEY);
-   if(expected!==row.code_hash){await env.DB.prepare('UPDATE customer_email_otps SET attempts=attempts+1 WHERE email=?').bind(email).run();return fail('رمز التحقق غير صحيح.',401)}
+   if(expected!==row.code_hash){const attempt=await env.DB.prepare('UPDATE customer_email_otps SET attempts=attempts+1 WHERE email=? AND attempts<5 AND expires_at>?').bind(email,Date.now()).run();if(!(attempt.meta?.changes>0))return fail('انتهت صلاحية الرمز أو لم يعد صالحاً. اطلب رمزاً جديداً.',401);return fail('رمز التحقق غير صحيح.',401)}
    const exists=await env.DB.prepare('SELECT 1 ok FROM orders WHERE lower(trim(customer_email))=? LIMIT 1').bind(email).first();
    if(!exists){await env.DB.prepare('DELETE FROM customer_email_otps WHERE email=?').bind(email).run();return fail('لم نعثر على طلب مرتبط بهذا البريد.',404)}
    const token=Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''),expires=Date.now()+30*24*60*60*1000;
