@@ -391,7 +391,7 @@ export async function onRequest({request,env}) {
    await env.DB.prepare("INSERT INTO customer_feature_requests(id,request_type,product,details,customer_name,contact,target_price,status,created_at) VALUES(?,?,?,?,?,?,?,'جديد',?)").bind(id(),type,product,details,name,contact,targetPrice,new Date().toISOString()).run();
    return json({ok:true,message:'وصل طلبك إلى فريق SF V. ستراجعه الإدارة وتتواصل معك عند الحاجة.'});
   }
-  const u=await sessionUser(request,env);if(!u)return fail('يلزم تسجيل الدخول.',401);
+  const u=await sessionUser(request,env);if(!u&&!['customer-profile','customer-logout'].includes(route))return fail('يلزم تسجيل الدخول.',401);
   const menuRouteMap={staff:'staff',tasks:'tasks',departments:'departments',rooms:'rooms',orders:'orders',prices:'prices','ad-prices':'prices',mice:'miceAdmin',miceAdmin:'miceAdmin',suggestions:'suggestions',attendance:'attendance',leaves:'leaves','employee-files':'files',reports:'reports','customer-suggestions':'customerSuggestions','customer-engagement':'customerEngagement','customer-feature-requests':'customerFeatureRequests','customer-feature-request':'customerFeatureRequests'};
   const requiredMenu=menuRouteMap[route];
   if(requiredMenu&&u.role!=='owner'){
