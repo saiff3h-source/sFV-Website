@@ -13,14 +13,10 @@ const icons={computers:'💻',monitors:'🖥️',cpu:'⚙️',gpu:'🎮',ram:'�
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sar=n=>new Intl.NumberFormat('ar-SA',{style:'currency',currency:'SAR',maximumFractionDigits:2}).format(Number(n)||0);
 async function load(){try{const [c,p]=await Promise.all([fetch('/api/store/categories'),fetch('/api/store/products')]);if(!c.ok||!p.ok)throw Error('تعذر تحميل بيانات المتجر');categories=(await c.json()).categories||[];products=(await p.json()).products||[];renderCategories();renderProducts()}catch(e){$('categories').innerHTML='<div class="empty">'+safe(e.message)+'</div>';$('products').innerHTML='<div class="empty">تعذر تحميل المنتجات حالياً.</div>'}}
-function productImageUrl(p){
- if(p.image_url)return p.image_url;
- const tags={computers:'desktop,computer',monitors:'computer,monitor,display',cpu:'computer,processor,chip',gpu:'graphics,computer,hardware',ram:'computer,memory,hardware',storage:'ssd,computer,storage',accessories:'computer,keyboard,mouse',gaming:'gaming,headset,computer'};
- const query=tags[p.category_slug]||'computer,technology';
- const lock=String(p.id||p.sku||p.model_number||'sfv').replace(/[^a-zA-Z0-9]/g,'').slice(0,24)||'sfv';
- return 'https://loremflickr.com/720/520/'+query+'?lock='+encodeURIComponent(lock);
+function productImageMarkup(p){
+ if(p.image_url)return '<img loading="lazy" src="'+safe(p.image_url)+'" alt="'+safe(p.brand+' '+p.name+' '+p.model_number)+'">';
+ return '<span class="image-pending"><b>الصورة المطابقة غير متوفرة</b><small>بانتظار توثيق الماركة ورقم الموديل</small></span>';
 }
-function productImageMarkup(p){return '<img loading="lazy" src="'+safe(productImageUrl(p))+'" alt="'+safe(p.name)+'">'}
 function productText(p){return [p.name,p.brand,p.model_number,p.sku,p.category_name,p.category_slug,p.description].join(' ').toLocaleLowerCase('ar')}
 function matchesCategory(p,key){const c=techCategories.find(x=>x.key===key);return !!c&&c.terms.some(t=>productText(p).includes(t.toLocaleLowerCase('ar')))}
 function renderCategories(){$('categories').innerHTML=techCategories.map(c=>'<button class="cat '+(activeCategory===c.key?'active':'')+'" data-term="'+c.key+'"><span class="ico">'+c.icon+'</span><b>'+c.name+'</b></button>').join('');document.querySelectorAll('[data-term]').forEach(b=>b.onclick=()=>{activeCategory=b.dataset.term;$('search').value='';$('brandFilter').value='';$('catalogTitle').textContent='منتجات '+techCategories.find(c=>c.key===activeCategory).name;renderCategories();renderProducts();$('catalog').scrollIntoView({behavior:'smooth',block:'start'})})}
