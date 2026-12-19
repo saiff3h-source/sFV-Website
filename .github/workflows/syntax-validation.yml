@@ -40,3 +40,5 @@ jobs:
         run: node --check functions/_middleware.js
       - name: Validate Cloudflare Pages API
         run: node --check 'functions/api/[[path]].js'
+      - name: Validate scheduled executive report Worker
+        run: node --check workers/daily-executive-report.js
