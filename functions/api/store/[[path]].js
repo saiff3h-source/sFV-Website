@@ -23,6 +23,34 @@ async function ensureStore(env){
  const defaults=[['computers','أجهزة الكمبيوتر','computers','أجهزة مكتبية ومحطات عمل ولابتوبات',1],['monitors','الشاشات','monitors','شاشات العمل والألعاب',2],['cpu','المعالجات','cpu','معالجات Intel وAMD',3],['gpu','كروت الشاشة','gpu','بطاقات الرسوميات',4],['ram','الرامات','ram','ذاكرة الكمبيوتر',5],['storage','التخزين','storage','أقراص SSD وHDD',6],['accessories','الملحقات','accessories','لوحات المفاتيح والفأرات والمحولات',7],['gaming','الألعاب والصوت','gaming','ملحقات الألعاب والصوت',8]];
  await env.DB.prepare("UPDATE store_categories SET active=0,updated_at=? WHERE slug IN ('shoes','electronics','clothing')").bind(new Date().toISOString()).run();
  for(const [idv,name,slug,description,sort] of defaults)await env.DB.prepare("INSERT OR IGNORE INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(idv,name,slug,description,sort,new Date().toISOString(),new Date().toISOString()).run();
+
+ // Initial technology catalog: quote-only until real supplier prices and stock are verified.
+ const catalog=[
+ ['computers','لابتوب للدراسة والعمل','متعدد العلامات','لابتوب 14 بوصة','SFV-CAT-LAP14','لابتوب للاستخدام اليومي والدراسة والعمل المكتبي. الماركة والمواصفات النهائية حسب عرض المورد.'],
+ ['computers','لابتوب أعمال احترافي','متعدد العلامات','لابتوب أعمال','SFV-CAT-LAPBIZ','لابتوب للأعمال المكتبية والاجتماعات والتنقل. المواصفات والموديل يحددان عند تأكيد المورد.'],
+ ['computers','كمبيوتر مكتبي للأعمال','متعدد العلامات','Desktop Business','SFV-CAT-DESKBIZ','جهاز مكتبي للموظفين والمكاتب والأنظمة الإدارية.'],
+ ['computers','كمبيوتر ألعاب مكتبي','متعدد العلامات','Gaming Desktop','SFV-CAT-GAMINGPC','كمبيوتر ألعاب بفئات أداء متعددة، وتحدد بطاقة الرسوميات والمعالج وفق الميزانية.'],
+ ['computers','محطة عمل احترافية','متعدد العلامات','Workstation','SFV-CAT-WORKSTATION','محطة عمل للتصميم والهندسة والمهام الاحترافية.'],
+ ['monitors','شاشة 24 بوصة للعمل','متعدد العلامات','Monitor 24 FHD','SFV-CAT-MON24','شاشة Full HD للاستخدام المكتبي والدراسة.'],
+ ['monitors','شاشة 27 بوصة للألعاب','متعدد العلامات','Gaming Monitor 27','SFV-CAT-MON27','شاشة ألعاب 27 بوصة، وتحدد الدقة ومعدل التحديث حسب الموديل المتاح.'],
+ ['cpu','معالج Intel للكمبيوتر','Intel','Intel Core Series','SFV-CAT-CPUINT','معالجات Intel لأجهزة الاستخدام اليومي والألعاب والعمل. يحدد رقم الجيل والموديل في عرض السعر.'],
+ ['cpu','معالج AMD Ryzen','AMD','AMD Ryzen Series','SFV-CAT-CPUAMD','معالجات AMD Ryzen لفئات متعددة من أجهزة الكمبيوتر.'],
+ ['gpu','بطاقة رسومات للألعاب','متعدد العلامات','Graphics Card','SFV-CAT-GPU','بطاقات رسومات NVIDIA GeForce أو AMD Radeon حسب الميزانية والتوفر.'],
+ ['ram','ذاكرة RAM للكمبيوتر','متعدد العلامات','DDR4 / DDR5 RAM','SFV-CAT-RAM','ذاكرة DDR4 أو DDR5 بسعات مختلفة، مع التحقق من توافق الجهاز.'],
+ ['storage','قرص SSD داخلي','متعدد العلامات','NVMe SSD','SFV-CAT-SSDINT','وحدات تخزين SSD داخلية بسرعات وسعات مختلفة.'],
+ ['storage','قرص SSD خارجي','متعدد العلامات','Portable SSD','SFV-CAT-SSDEXT','وحدة تخزين خارجية محمولة للنسخ الاحتياطي ونقل الملفات.'],
+ ['accessories','طقم لوحة مفاتيح وماوس','متعدد العلامات','Keyboard Mouse Combo','SFV-CAT-KBMS','طقم عملي للمكتب والدراسة والاستخدام اليومي.'],
+ ['accessories','محطة توصيل USB-C','متعدد العلامات','USB-C Dock','SFV-CAT-DOCK','محطة توصيل لتوسيع منافذ اللابتوب وربط الشاشات والملحقات.'],
+ ['gaming','سماعة ألعاب','متعدد العلامات','Gaming Headset','SFV-CAT-HEADSET','سماعة للألعاب والاجتماعات والصوت، حسب توافق الجهاز.'],
+ ['gaming','كاميرا ويب للاجتماعات','متعدد العلامات','Webcam','SFV-CAT-WEBCAM','كاميرا ويب للاجتماعات والتعليم والعمل عن بعد.'],
+ ['accessories','قارئ باركود لنقاط البيع','متعدد العلامات','Barcode Scanner','SFV-CAT-BARCODE','قارئ باركود للمحلات ونقاط البيع، مع التحقق من توافق النظام.'],
+ ['accessories','طابعة فواتير حرارية','متعدد العلامات','Thermal Receipt Printer','SFV-CAT-RECEIPT','طابعة فواتير حرارية للمحلات ونقاط البيع.']
+ ];
+ for(const [slug,name,brand,model,sku,description] of catalog){
+  const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug=? AND active=1").bind(slug).first();
+  if(cat)await env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,NULL,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,new Date().toISOString(),new Date().toISOString()).run();
+ }
+
  // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
