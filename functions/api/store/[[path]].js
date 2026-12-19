@@ -51,17 +51,112 @@ async function ensureStore(env){
   if(cat)await env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,NULL,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,new Date().toISOString(),new Date().toISOString()).run();
  }
 
- // Verified manufacturer product images and exact model identities.
- await env.DB.batch([
-  env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
-   'شاشة Dell 24 بوصة للعمل','Dell','P2422H',
-   'https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/peripherals/monitors/p-series/p2422h/media-gallery/peripherals_monitor_p2422h_gallery_1.psd?chrss=full&fmt=png-alpha&hei=804&pscan=auto&qlt=100%2C1&resMode=sharp2&scl=1&size=808%2C804&wid=808',
-   'شاشة Dell P2422H مقاس 23.8 بوصة بدقة Full HD ولوحة IPS ومعدل تحديث 60Hz.','2026-12-20T00:00:00.000Z','SFV-CAT-MON24'),
-  env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
-   'سماعة Logitech G435 اللاسلكية للألعاب','Logitech','G435',
-   'https://resource.logitechg.com/w_544%2Ch_466%2Car_7%3A6%2Cc_pad%2Cq_auto%2Cf_auto%2Cdpr_1.0/d_transparent.gif/content/dam/gaming/en/products/g435/2025/gallery/g435-3qtr-front-left-angle-black-gallery-1.png',
-   'سماعة Logitech G435 اللاسلكية بتقنيتي LIGHTSPEED وBluetooth.','2026-12-20T00:00:00.000Z','SFV-CAT-HEADSET')
- ]);
+ // Apply the exact-model catalog only once. This prevents API requests from overwriting
+ // later owner edits to product names, model numbers, descriptions, or images.
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_catalog_migrations(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)").run();
+ const modelImageMigration = await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind('2026-12-exact-model-catalog-v1').first();
+ if (!modelImageMigration) {
+  const appliedAt = new Date().toISOString();
+  const modelUpdates = [
+   // Study and general-purpose laptop: Saudi Lenovo V15 G5 IRL part 83GW00ELAD.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'لابتوب Lenovo V15 Gen 5 للدراسة والعمل','Lenovo','83GW00ELAD',
+    'https://p3-ofp.static.pub/fes/cms/2024/05/17/t7s0iw77gpx1asifnfouhk4y23pvh050.png?height=584&width=584',
+    'Lenovo V15 Gen 5 IRL، رقم التهيئة 83GW00ELAD. لابتوب للاستخدام الدراسي والمكتبي؛ تُراجع مواصفات الذاكرة والتخزين والضمان مع المورد قبل عرض السعر النهائي.','' + appliedAt,'SFV-CAT-LAP14'),
+   // Business laptop family: Dell Pro 14 PC14250.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'لابتوب Dell Pro 14 للأعمال','Dell','PC14250',
+    'https://multimedia.bbycastatic.ca/multimedia/products/500x500/193/19390/19390986_1.jpeg',
+    'Dell Pro 14 PC14250. نموذج أعمال قابل لاختلاف التهيئة؛ يعتمد المعالج والذاكرة والتخزين والضمان على عرض المورد المحدد.','' + appliedAt,'SFV-CAT-LAPBIZ'),
+   // Business desktop: HP Pro Tower 400 G9, Saudi product code CU6Z1EA.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'كمبيوتر HP Pro Tower 400 G9 للأعمال','HP','CU6Z1EA',
+    'https://www.hp.com/de-de/shop/Html/Merch/Images/882B8EA-ABD_1750x1285.jpg',
+    'HP Pro Tower 400 G9 برقم المنتج CU6Z1EA. جهاز مكتبي للأعمال؛ تُراجع مواصفات التهيئة الإقليمية ونظام التشغيل والضمان قبل التوريد.','' + appliedAt,'SFV-CAT-DESKBIZ'),
+   // Gaming desktop tower: HP Victus 15L TG02-0018nw, product 95T01EA.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'كمبيوتر ألعاب HP Victus 15L','HP','TG02-0018nw / 95T01EA',
+    'https://immagini.trovaprezzi.it/magazine/2025/03/HP-Victus-15L-TG02.jpg',
+    'HP Victus 15L TG02-0018nw برقم المنتج 95T01EA. تهيئة ألعاب مدمجة؛ يجب تأكيد المعالج وبطاقة الرسوميات والذاكرة والتخزين من رقم المنتج عند طلب عرض السعر.','' + appliedAt,'SFV-CAT-GAMINGPC'),
+   // Configurable professional workstation family.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'محطة عمل HP Z2 Tower G1i','HP','Z2 Tower G1i',
+    'https://www.hp.com/fr-fr/shop/Html/Merch/Images/4ddd2175-93ba-42fa-853b-01d2c0a71040_1750x1285.jpg',
+    'HP Z2 Tower G1i محطة عمل قابلة للتجهيز حسب المعالج والذاكرة وبطاقة الرسوميات. تُحدد التهيئة النهائية والتوافق والضمان في عرض السعر.','' + appliedAt,'SFV-CAT-WORKSTATION'),
+   // Exact Dell business monitor model (previously verified).
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'شاشة Dell 24 بوصة للعمل','Dell','P2422H',
+    'https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/peripherals/monitors/p-series/p2422h/media-gallery/peripherals_monitor_p2422h_gallery_1.psd?chrss=full&fmt=png-alpha&hei=804&pscan=auto&qlt=100%2C1&resMode=sharp2&scl=1&size=808%2C804&wid=808',
+    'شاشة Dell P2422H مقاس 23.8 بوصة بدقة Full HD ولوحة IPS ومعدل تحديث 60Hz.','' + appliedAt,'SFV-CAT-MON24'),
+   // 27-inch QHD gaming monitor.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'شاشة ألعاب Gigabyte 27 بوصة QHD','GIGABYTE','GS27Q',
+    'https://www.gigabyte.com/Image/5a1b6a4b6ed73e042282dadf5f3b88e6/ProductRemoveBg/45055',
+    'شاشة GIGABYTE GS27Q مقاس 27 بوصة بدقة QHD ومعدل تحديث 165Hz مع إمكانية رفعه إلى 170Hz حسب إعدادات الشركة.','' + appliedAt,'SFV-CAT-MON27'),
+   // Intel desktop processor.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'معالج Intel Core i5-14400F','Intel','Core i5-14400F',
+    'https://bizweb.dktcdn.net/100/492/473/products/thanhphatdesktopremake-cpuintelcore-i5-14400f.jpg?v=1744617993673',
+    'Intel Core i5-14400F، معالج مكتبي من الجيل الرابع عشر. نسخة F تتطلب بطاقة رسومية منفصلة لعرض الصورة.','' + appliedAt,'SFV-CAT-CPUINT'),
+   // AMD AM5 processor.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'معالج AMD Ryzen 5 7600','AMD','Ryzen 5 7600',
+    'https://cdn11.bigcommerce.com/s-ms4wz8cgi2/images/stencil/1280x1280/products/33445/18265/CPUAMDR57600__72008.1680052871.jpg?c=1',
+    'AMD Ryzen 5 7600 بمعمارية Zen 4، ست أنوية و12 مسار معالجة ومقبس AM5.','' + appliedAt,'SFV-CAT-CPUAMD'),
+   // Mainstream current-generation graphics card.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'بطاقة ASUS Dual GeForce RTX 5060 OC 8GB','ASUS','DUAL-RTX5060-O8G',
+    'https://media.ldlc.com/r1600/ld/products/00/06/24/04/LD0006240468.jpg',
+    'ASUS Dual GeForce RTX 5060 OC بذاكرة 8GB GDDR7. يجب التحقق من أبعاد البطاقة ومتطلبات الطاقة وتوافق صندوق الكمبيوتر قبل البيع.','' + appliedAt,'SFV-CAT-GPU'),
+   // Exact Kingston kit SKU and model-specific official image asset.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'ذاكرة Kingston FURY Beast DDR5 سعة 32GB','Kingston','KF560C36BBE2K2-32',
+    'https://media.kingston.com/kingston/product/FURY_Beast_Black_DDR5_1-tn.png',
+    'طقم Kingston FURY Beast بسعة 32GB (2×16GB) DDR5-6000 CL36، رقم القطعة KF560C36BBE2K2-32. يجب التأكد من توافق اللوحة الأم والمعالج.','' + appliedAt,'SFV-CAT-RAM'),
+   // Internal NVMe SSD.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'قرص WD_BLACK SN770 NVMe SSD سعة 1TB','Western Digital','WDS100T3X0E',
+    'https://bizweb.dktcdn.net/thumb/grande/100/512/769/products/o-cung-ssd-m2-pcie-1tb-wd-black-sn770-nvme-2280.jpg?v=1716018436990',
+    'قرص WD_BLACK SN770 NVMe M.2 PCIe 4.0 بسعة 1TB، رقم الموديل WDS100T3X0E.','' + appliedAt,'SFV-CAT-SSDINT'),
+   // Portable external SSD.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'قرص Samsung T7 Shield خارجي سعة 1TB','Samsung','MU-PE1T0S/AM',
+    'https://media.binglee.com.au/5/d/4/0/5d40de35c3586b69ff6869855f33161cb05b76f5_Samsung_MU_PE1T0S_SSD_Hero_12.jpg',
+    'قرص Samsung Portable SSD T7 Shield بسعة 1TB، تخزين خارجي محمول بواجهة USB.','' + appliedAt,'SFV-CAT-SSDEXT'),
+   // Wireless keyboard/mouse bundle.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'طقم Logitech MK270 لاسلكي لوحة مفاتيح وماوس','Logitech','MK270',
+    'https://assets.logitech.com/assets/55089/mk270-gallery.png',
+    'طقم Logitech MK270 اللاسلكي، لوحة مفاتيح وماوس للاستخدام المكتبي والمنزلي.','' + appliedAt,'SFV-CAT-KBMS'),
+   // Five-port USB-C hub.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'محطة UGREEN Revodok 105 USB-C بخمسة منافذ','UGREEN','15495',
+    'https://www.ugreen.com/cdn/shop/files/15495.png?v=1772096325&width=1800',
+    'UGREEN Revodok 105 رقم 15495: موزع USB-C بخمسة منافذ، HDMI حتى 4K@30Hz، منفذ USB-C PD حتى 100W، ومنفذ USB-A 5Gbps ومنفذين USB-A 2.0.','' + appliedAt,'SFV-CAT-DOCK'),
+   // Exact Logitech wireless gaming headset model (previously verified).
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'سماعة Logitech G435 اللاسلكية للألعاب','Logitech','G435',
+    'https://resource.logitechg.com/w_544%2Ch_466%2Car_7%3A6%2Cc_pad%2Cq_auto%2Cf_auto%2Cdpr_1.0/d_transparent.gif/content/dam/gaming/en/products/g435/2025/gallery/g435-3qtr-front-left-angle-black-gallery-1.png',
+    'سماعة Logitech G435 اللاسلكية للألعاب بتقنيتي LIGHTSPEED وBluetooth.','' + appliedAt,'SFV-CAT-HEADSET'),
+   // Full HD webcam for meetings and remote work.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'كاميرا Logitech Brio 300 للاجتماعات','Logitech','Brio 300',
+    'https://www.logitech.com/content/dam/logitech/en/products/webcams/brio-300/gallery/brio-300-gallery-graphite-4.png',
+    'كاميرا Logitech Brio 300 بدقة Full HD 1080p مع اتصال USB-C، مناسبة للاجتماعات والعمل عن بُعد.','' + appliedAt,'SFV-CAT-WEBCAM'),
+   // 2D barcode reader for retail/POS.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'قارئ باركود Honeywell Voyager XP 1470g','Honeywell','1470G2D-2USB-1',
+    'https://i.ebayimg.com/images/g/RscAAOSwyHFm0Zjx/s-l1200.jpg',
+    'قارئ Honeywell Voyager XP 1470g ثنائي الأبعاد لقراءة الباركود ورموز QR عبر USB، مخصص لنقاط البيع والأعمال.','' + appliedAt,'SFV-CAT-BARCODE'),
+   // Thermal POS receipt printer.
+   env.DB.prepare("UPDATE store_products SET name=?,brand=?,model_number=?,image_url=?,description=?,updated_at=? WHERE sku=?").bind(
+    'طابعة فواتير Epson TM-T20IV الحرارية','Epson','C31CL47002',
+    'https://i8.amplience.net/i/epsonemear/02_t20iv_t20iv-sp_t82iv_left_58?%24product-xlarge%24=&fmt=auto&img404=missing_product&v=1',
+    'طابعة Epson TM-T20IV حرارية لنقاط البيع. تختلف المنافذ حسب التهيئة؛ يجب تأكيد واجهة USB/Serial/Ethernet المطلوبة قبل اعتماد الطلب.','' + appliedAt,'SFV-CAT-RECEIPT')
+  ];
+  modelUpdates.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind('2026-12-exact-model-catalog-v1',appliedAt));
+  await env.DB.batch(modelUpdates);
+ }
 
  // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
