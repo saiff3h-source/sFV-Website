@@ -2,10 +2,12 @@ const riyadhDay = () => new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Riyadh', year: 'numeric', month: '2-digit', day: '2-digit'
 }).format(new Date());
 
-const boundsForDay = day => ({
-  start: new Date(day + 'T00:00:00+03:00').toISOString(),
-  end: new Date(new Date(day + 'T00:00:00+03:00').getTime() + 86400000).toISOString()
-});
+const boundsForDay = day => {
+  const start = new Date(day + 'T00:00:00+03:00');
+  const workdayEnd = new Date(day + 'T19:00:00+03:00');
+  const end = new Date(Math.min(Date.now(), workdayEnd.getTime()));
+  return { start: start.toISOString(), end: end.toISOString(), endAt: end };
+};
 
 async function first(db, sql, ...values) {
   try { return await db.prepare(sql).bind(...values).first() || {}; }
@@ -19,7 +21,7 @@ const count = row => Number(row?.n) || 0;
 const statusCounts = rows => Object.fromEntries(rows.filter(x => !x.unavailable).map(x => [String(x.status || x.kind || 'غير محدد'), Number(x.n) || 0]));
 
 export async function prepareReport(env, day) {
-  const { start, end } = boundsForDay(day);
+  const { start, end, endAt } = boundsForDay(day);
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS assistant_daily_reports (
     report_date TEXT PRIMARY KEY,
     generated_at TEXT NOT NULL,
@@ -88,7 +90,7 @@ export async function prepareReport(env, day) {
   }
 
   const report = {
-    date: day, timezone: 'Asia/Riyadh', period: '00:00–19:00 Saudi time',
+    date: day, timezone: 'Asia/Riyadh', period: '00:00–' + new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(endAt) + ' Saudi time',
     generated_at: new Date().toISOString(),
     company: {
       active_staff: count(activeStaff), active_managers: count(activeManagers),
