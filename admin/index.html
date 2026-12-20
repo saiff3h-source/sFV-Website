@@ -35,6 +35,14 @@
 .sfv-workspace-actions button{flex:1 1 105px;min-width:0;padding:9px 10px;font-size:12px}
 .sfv-workspace-card .sfv-workspace-count{display:inline-block;margin-inline-start:5px;color:#55e6c1;font-weight:900}
 .sfv-workspace-hint{grid-column:1/-1;padding:10px 13px;border:1px dashed #66552f;border-radius:12px;color:#b9c5c6;font-size:12px}
+.sfv-workspace-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:12px 14px;border:1px solid #66552f;border-radius:13px;background:#101d24}
+.sfv-workspace-toolbar b,.sfv-workspace-toolbar small{display:block}.sfv-workspace-toolbar b{color:#f3d98e}.sfv-workspace-toolbar small{margin-top:3px;color:#a8c0c7;font-size:11px}
+.sfv-workspace-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.sfv-workspace-metric{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:10px;border:1px solid #52634d;border-radius:11px;background:#0a171e;color:#f3f4e9;text-align:right;cursor:pointer}
+.sfv-workspace-metric small{color:#a8c0c7;font-size:11px}.sfv-workspace-metric b{font-size:22px;color:#f0d487}.sfv-workspace-metric span{font-size:10px;color:#55e6c1}
+.sfv-workspace-edit{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px dashed #66552f}
+.sfv-workspace-edit button{font-size:11px;padding:7px 9px}.sfv-workspace-hidden{opacity:.58;border-style:dashed}
+@media(max-width:650px){.sfv-workspace-toolbar{align-items:flex-start;flex-direction:column}.sfv-workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.sfv-workspace-metric{padding:8px}.sfv-workspace-metric b{font-size:19px}}
 @media(max-width:650px){.sfv-workspace{grid-template-columns:1fr;gap:9px}.sfv-workspace-card{padding:13px}.sfv-workspace-actions button{flex:1 1 42%}}
 
 /* SFV responsive command sidebar */
