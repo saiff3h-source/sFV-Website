@@ -240,6 +240,25 @@ export async function onRequest({request,env}) {
    if(await rateBlocked(env,writeKey,120,windowMs))return fail('تم إبطاء الطلبات مؤقتاً لحماية النظام. انتظر قليلاً ثم حاول مجدداً.',429);
    await rateFailure(env,writeKey,120,windowMs);
   }
+  // Independent business-solutions inventory and quote administration.
+  if(route==='business-quote'&&method==='POST'){
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_quote_requests(id TEXT PRIMARY KEY,product TEXT NOT NULL,details TEXT NOT NULL,customer_name TEXT NOT NULL,contact TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'جديد',created_at TEXT NOT NULL)").run();
+   const b=await body(request),product=String(b.product||'').trim().slice(0,160),details=String(b.details||'').trim().slice(0,1800),name=String(b.name||'').trim().slice(0,160),contact=String(b.contact||'').trim().slice(0,25);
+   if(!product||!details||details.length<2||!name||!/^[+0-9٠-٩۰-۹][0-9٠-٩۰-۹ ()-]{6,22}$/.test(contact))return fail('تحقق من بيانات الطلب ورقم التواصل.');
+   await env.DB.prepare('INSERT INTO business_quote_requests(id,product,details,customer_name,contact,created_at) VALUES(?,?,?,?,?,?)').bind(id(),product,details,name,contact,new Date().toISOString()).run();
+   return json({ok:true,message:'تم استلام طلبك بنجاح، وستراجعه الإدارة.'});
+  }
+  if(route==='business-admin'){
+   const u=await sessionUser(request,env);if(!u||u.role!=='owner')return fail('هذه الإدارة مستقلة ومخصصة لرئيس التنفيذ فقط. سجّل الدخول بحساب رئيس التنفيذ.',403);
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_inventory(id TEXT PRIMARY KEY,name TEXT NOT NULL,category TEXT NOT NULL DEFAULT '',price REAL NOT NULL DEFAULT 0,stock INTEGER NOT NULL DEFAULT 0,active INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL)").run();
+   await env.DB.prepare("CREATE TABLE IF NOT EXISTS business_quote_requests(id TEXT PRIMARY KEY,product TEXT NOT NULL,details TEXT NOT NULL,customer_name TEXT NOT NULL,contact TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'جديد',created_at TEXT NOT NULL)").run();
+   if(method==='GET'){const [items,requests]=await Promise.all([env.DB.prepare('SELECT id,name,category,price,stock,active,updated_at FROM business_inventory ORDER BY name').all(),env.DB.prepare('SELECT id,product,details,customer_name,contact,status,created_at FROM business_quote_requests ORDER BY created_at DESC LIMIT 300').all()]);return json({items:items.results,requests:requests.results,user:{name:u.name}})}
+   if(method==='POST'){const b=await body(request),name=String(b.name||'').trim().slice(0,140),category=String(b.category||'').trim().slice(0,80),price=Number(b.price),stock=Number(b.stock);if(!name||!Number.isFinite(price)||price<0||price>10000000||!Number.isInteger(stock)||stock<0||stock>10000000)return fail('تحقق من الاسم والسعر والكمية.');const itemId=id();await env.DB.prepare('INSERT INTO business_inventory(id,name,category,price,stock,updated_at) VALUES(?,?,?,?,?,?)').bind(itemId,name,category,price,stock,new Date().toISOString()).run();return json({ok:true,id:itemId})}
+   if(method==='PATCH'){const b=await body(request),itemId=String(b.id||''),stock=Number(b.stock),price=Number(b.price);if(!itemId||!Number.isInteger(stock)||stock<0||stock>10000000||!Number.isFinite(price)||price<0||price>10000000)return fail('تحقق من السعر والكمية.');const r=await env.DB.prepare('UPDATE business_inventory SET stock=?,price=?,updated_at=? WHERE id=?').bind(stock,price,new Date().toISOString(),itemId).run();if(!r.meta?.changes)return fail('الصنف غير موجود.',404);return json({ok:true})}
+   if(method==='DELETE'){const b=await body(request),itemId=String(b.id||'');if(!itemId)return fail('الصنف غير محدد.');await env.DB.prepare('DELETE FROM business_inventory WHERE id=?').bind(itemId).run();return json({ok:true})}
+   if(parts[1]&&parts[2]==='status'&&method==='POST'){const b=await body(request),status=String(b.status||'');if(!['جديد','قيد المراجعة','تم التواصل','مغلق'].includes(status))return fail('حالة الطلب غير صحيحة.');await env.DB.prepare('UPDATE business_quote_requests SET status=? WHERE id=?').bind(status,parts[1]).run();return json({ok:true})}
+   return fail('العملية غير مدعومة.',405);
+  }
   if(route==='mice'&&method==='GET'){const rows=await env.DB.prepare('SELECT id,name,price,tag,features_json,market_price,discount_amount,image_data FROM store_mice WHERE active=1 ORDER BY rowid').all();return json({mice:rows.results.map(m=>({...m,features:(()=>{try{return JSON.parse(m.features_json)}catch{return []}})()}))})}
   if(route==='prices'&&method==='GET'){const rows=await env.DB.prepare("SELECT package_id id,package_name name,price FROM package_prices ORDER BY CASE package_id WHEN 'start' THEN 1 WHEN 'boost' THEN 2 ELSE 3 END").all();return json({prices:rows.results})}
   if(route==='status'&&method==='GET'){const [x,user]=await Promise.all([env.DB.prepare('SELECT COUNT(*) n FROM users WHERE role=?').bind('owner').first(),sessionUser(request,env)]);return json({initialized:x.n>0,user})}
