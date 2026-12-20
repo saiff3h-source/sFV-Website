@@ -5,16 +5,18 @@ trackSFVStore('view');
 trackSFVStore('active');
 let categories=[],products=[],activeCategory='',cart=[];
 const techCategories=[
-{icon:'💻',name:'أجهزة الكمبيوتر',key:'computers',terms:['كمبيوتر','computer','desktop','pc','لابتوب','laptop','workstation']},
-{icon:'🖥️',name:'الشاشات',key:'monitors',terms:['شاشة','monitor','display']},
-{icon:'⚙️',name:'المعالجات',key:'cpu',terms:['معالج','processor','cpu','ryzen','intel core']},
-{icon:'🎮',name:'كروت الشاشة',key:'gpu',terms:['كرت شاشة','بطاقة رسومات','graphics','gpu','geforce','radeon']},
-{icon:'🧠',name:'الرامات',key:'ram',terms:['رام','ذاكرة','ram','memory']},
-{icon:'💾',name:'التخزين SSD',key:'storage',terms:['ssd','hdd','تخزين','قرص','storage']},
-{icon:'⌨️',name:'الملحقات',key:'accessories',terms:['ملحق','كيبورد','keyboard','mouse','ماوس','dock','hub','adapter']},
-{icon:'🎧',name:'الألعاب والصوت',key:'gaming',terms:['gaming','ألعاب','سماعة','headset','speaker','ميكروفون']}
+{icon:'💻',name:'الكمبيوتر واللابتوبات',key:'computers',terms:['كمبيوتر','computer','desktop','pc','لابتوب','laptop','workstation','intel core','ryzen','gpu','graphics','معالج','رام','ذاكرة','ram','memory']},
+{icon:'📡',name:'الشبكات والإنترنت',key:'networking',terms:['راوتر','router','wifi','wi-fi','mesh','network','شبكة','switch','سويتش','access point','ethernet']},
+{icon:'🖨️',name:'الطابعات ومستلزماتها',key:'printers',terms:['طابعة','printer','toner','حبر','ink','label printer','thermal printer','ملصقات']},
+{icon:'📷',name:'المراقبة والأمن',key:'security',terms:['كاميرا مراقبة','cctv','surveillance','nvr','dvr','security camera','مراقبة']},
+{icon:'💾',name:'التخزين والنسخ الاحتياطي',key:'storage',terms:['ssd','hdd','تخزين','قرص','storage','nas','usb','microsd','flash']},
+{icon:'🔋',name:'الكهرباء والطاقة',key:'power',terms:['ups','power bank','باور بانك','surge','منظم','شاحن','charger','power supply','طاقة']},
+{icon:'🏢',name:'تجهيزات الشركات والمكاتب',key:'office',terms:['interactive','تفاعلية','projector','عارض','conference','اجتماعات','meeting','digital signage','شاشة تفاعلية']},
+{icon:'🏷️',name:'أجهزة المحلات والمخازن',key:'pos',terms:['pos','نقاط البيع','باركود','barcode','cash drawer','جرد','warehouse','receipt printer']},
+{icon:'⌨️',name:'الملحقات والإلكترونيات',key:'accessories',terms:['ملحق','كيبورد','keyboard','mouse','ماوس','dock','hub','adapter','كابل','cable','سماعة','headset','webcam']},
+{icon:'🎓',name:'تجهيزات المدارس والمؤسسات',key:'education',terms:['school','مدرسة','classroom','تعليمي','scanner','ماسح','document scanner','educational']}
 ];
-const icons={computers:'💻',monitors:'🖥️',cpu:'⚙️',gpu:'🎮',ram:'🧠',storage:'💾',accessories:'⌨️',gaming:'🎧'};
+const icons={computers:'💻',networking:'📡',printers:'🖨️',security:'📷',storage:'💾',power:'🔋',office:'🏢',pos:'🏷️',accessories:'⌨️',education:'🎓'};
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sar=n=>new Intl.NumberFormat('ar-SA',{style:'currency',currency:'SAR',maximumFractionDigits:2}).format(Number(n)||0);
 async function load(){try{const [c,p]=await Promise.all([fetch('/api/store/categories'),fetch('/api/store/products')]);if(!c.ok||!p.ok)throw Error('تعذر تحميل بيانات المتجر');categories=(await c.json()).categories||[];products=(await p.json()).products||[];renderCategories();renderProducts()}catch(e){$('categories').innerHTML='<div class="empty">'+safe(e.message)+'</div>';$('products').innerHTML='<div class="empty">تعذر تحميل المنتجات حالياً.</div>'}}
