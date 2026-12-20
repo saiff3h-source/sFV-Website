@@ -1027,20 +1027,59 @@ async function loadControlCenter(){
 }
 
 
-function sfvOpenWorkspace(id){
+let sfvWorkspaceCustomize=false;
+function sfvWorkspaceConfig(){
+ const key='sfv_workspace_v1_'+(me?.id||'guest');
+ try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch{return {}}
+}
+function sfvWorkspaceSave(config){
+ const key='sfv_workspace_v1_'+(me?.id||'guest');
+ try{localStorage.setItem(key,JSON.stringify(config))}catch(e){console.warn('SFV workspace preference was not saved',e)}
+}
+function sfvOpenWorkspace(id,focus){
  const buttons=[...document.querySelectorAll('.sfv-sidebar .tab')];
  const btn=buttons.find(x=>(x.getAttribute('onclick')||'').includes("'"+id+"'"))||null;
  showTab(id,btn);
+ if(focus){
+  setTimeout(()=>{const target=$(focus);if(target&&!target.classList.contains('hidden'))target.scrollIntoView({behavior:'smooth',block:'center'})},80);
+ }
+}
+function sfvWorkspaceToggleCustomize(){
+ sfvWorkspaceCustomize=!sfvWorkspaceCustomize;renderSFVWorkspace();
+}
+function sfvWorkspaceMove(key,delta){
+ const cfg=sfvWorkspaceConfig(),order=Array.isArray(cfg.order)?cfg.order.slice():[];
+ const groups=['daily','team','store','finance','leadership'];
+ const current=order.length?groups.filter(x=>order.includes(x)).concat(groups.filter(x=>!order.includes(x))):groups.slice();
+ const at=current.indexOf(key),next=at+delta;if(at<0||next<0||next>=current.length)return;
+ [current[at],current[next]]=[current[next],current[at]];cfg.order=current;sfvWorkspaceSave(cfg);renderSFVWorkspace();
+}
+function sfvWorkspaceHide(key,hidden){
+ const cfg=sfvWorkspaceConfig(),list=new Set(Array.isArray(cfg.hidden)?cfg.hidden:[]);
+ if(hidden)list.add(key);else list.delete(key);
+ cfg.hidden=[...list];sfvWorkspaceSave(cfg);renderSFVWorkspace();
 }
 function renderSFVWorkspace(){
  const box=$('sfvWorkspace');if(!box||!me)return;
- const groups=[
-  {title:'عملك اليوم',icon:'◷',desc:'تابع المطلوب منك وسجّل حضورك وتواصل مع فريقك.',items:[['tasks','مهامي'],['attendance','الحضور'],['leaves','الإجازات'],['rooms','قاعات الفريق']]},
-  {title:'إدارة الفريق',icon:'♙',desc:'إدارة الأشخاص والأقسام ومتابعة الملفات حسب صلاحيتك.',items:[['staff','الفريق'],['departments','الأقسام'],['files','الملفات'],['staffMonitor','متابعة الفريق']]},
-  {title:'المتجر والعملاء',icon:'▣',desc:'تابع الطلبات والعملاء وتجربة الشراء في مكان واحد.',items:[['storeManagement','المتجر'],['orders','الطلبات'],['customers','العملاء'],['reviews','التقييمات'],['customerSuggestions','اقتراحات العملاء'],['customerEngagement','تفاعل العملاء']]},
-  {title:'المال والتقارير',icon:'◈',desc:'شاهد المؤشرات المالية والتقارير والسجلات المتاحة لرتبتك.',items:[['finance','المالية'],['invoices','الفواتير'],['reports','التقارير'],['reportArchive','أرشيف التقارير'],['businessAnalytics','تحليلات الأعمال'],['audit','سجل الرقابة']]},
-  {title:'القيادة والأمان',icon:'⬡',desc:'أدوات الإشراف والقيادة والحماية، وتظهر فقط للمصرح لهم.',items:[['controlCenter','غرفة القيادة'],['assistant','المساعد التنفيذي'],['ownerDashboard','أداء الشركة'],['secretAgent','المتابعة الخاصة'],['secretRoom','الغرفة السرية'],['roleLab','الصلاحيات']]}
+ const active=(data.staff||[]).filter(x=>x.active&&!x.terminated_at);
+ const tasks=data.tasks||[],open=tasks.filter(x=>!['مكتملة','ملغاة'].includes(x.status));
+ const cfg=sfvWorkspaceConfig(),groups=[
+  {key:'daily',title:'عملك اليوم',icon:'◷',desc:'مساحة تنفيذ مهامك اليومية والحضور والتواصل.',items:[['tasks','المهام'],['attendance','الحضور والانصراف'],['leaves','الإجازات'],['rooms','قاعات الفريق']],metrics:[{label:'المهام المفتوحة',value:open.length,tab:'tasks'},{label:'إجمالي المهام',value:tasks.length,tab:'tasks'}]},
+  {key:'team',title:'إدارة الفريق',icon:'♙',desc:'افتح بيانات الفريق وإدارة الموظفين والأقسام والصلاحيات.',items:[['staff','ملفات الموظفين'],['departments','الأقسام'],['files','ملفات الفريق'],['staffMonitor','متابعة الفريق'],['ownerData','تفاصيل الموظفين والصلاحيات']],metrics:[{label:'الموظفون النشطون',value:active.length,tab:'staff'},{label:'الأقسام',value:(data.departments||[]).length,tab:'departments'}]},
+  {key:'store',title:'المتجر والعملاء',icon:'▣',desc:'إدارة المنتجات والطلبات والعملاء ومتابعة تجربة الشراء.',items:[['storeManagement','إدارة المتجر'],['orders','طلبات العملاء'],['customers','العملاء'],['reviews','التقييمات'],['customerSuggestions','اقتراحات العملاء'],['customerEngagement','تفاعل العملاء']],metrics:[{label:'فتح إدارة المتجر',value:'↗',tab:'storeManagement'},{label:'متابعة الطلبات',value:'↗',tab:'orders'}]},
+  {key:'finance',title:'المال والتقارير',icon:'◈',desc:'الوصول إلى السجلات المالية والتقارير والتحليلات المصرح بها.',items:[['finance','المالية'],['invoices','الفواتير'],['reports','تقارير الأداء'],['reportArchive','أرشيف التقارير'],['businessAnalytics','تحليلات الأعمال'],['audit','سجل الرقابة']],metrics:[{label:'التقارير',value:'↗',tab:'reports'},{label:'السجل الرقابي',value:'↗',tab:'audit'}]},
+  {key:'leadership',title:'القيادة والأمان',icon:'⬡',desc:'أدوات القيادة والحماية والرقابة حسب الرتبة.',items:[['controlCenter','مركز القيادة'],['assistant','المساعد التنفيذي'],['ownerDashboard','أداء الشركة'],['secretAgent','المتابعة الخاصة'],['secretRoom','الغرفة السرية'],['roleLab','مختبر الصلاحيات']],metrics:[{label:'مركز القيادة',value:'↗',tab:'controlCenter'},{label:'الصلاحيات',value:'↗',tab:'roleLab'}]}
  ];
- const visible=groups.map(g=>({...g,items:g.items.filter(x=>sfvMenuAllowed(x[0]))})).filter(g=>g.items.length);
- box.innerHTML=visible.map(g=>'<article class="sfv-workspace-card"><div class="sfv-workspace-top"><span class="sfv-workspace-icon">'+g.icon+'</span><div><h3>'+g.title+'</h3><span class="muted">'+g.items.length+' أدوات متاحة</span></div></div><p>'+g.desc+'</p><div class="sfv-workspace-actions">'+g.items.map(x=>'<button type="button" class="secondary" onclick="sfvOpenWorkspace(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></article>').join('')+'<div class="sfv-workspace-hint">تظهر لك الأدوات التي تسمح بها رتبتك فقط. استخدم هذه البطاقات للوصول السريع، أو افتح قائمة الأقسام للتنقل بالطريقة المعتادة.</div>';
+ const order=Array.isArray(cfg.order)?cfg.order:[],hidden=new Set(Array.isArray(cfg.hidden)?cfg.hidden:[]);
+ groups.sort((a,b)=>{const ai=order.indexOf(a.key),bi=order.indexOf(b.key);return (ai<0?99:ai)-(bi<0?99:bi)});
+ const visible=groups.filter(g=>g.items.some(x=>sfvMenuAllowed(x[0]))||g.metrics.some(x=>sfvMenuAllowed(x.tab)));
+ const canAddStaff=!!data.permissions?.manage_staff&&sfvMenuAllowed('staff');
+ box.innerHTML='<div class="sfv-workspace-toolbar"><div><b>مساحة العمل الرقمية</b><small>مؤشرات مرتبطة ببيانات حسابك وصلاحياتك</small></div><button type="button" class="secondary" onclick="sfvWorkspaceToggleCustomize()">'+(sfvWorkspaceCustomize?'إنهاء التخصيص':'تخصيص شاشتي')+'</button></div>'+
+ visible.filter(g=>sfvWorkspaceCustomize||!hidden.has(g.key)).map((g,index)=>{
+  const metrics=g.metrics.filter(m=>sfvMenuAllowed(m.tab));
+  const items=g.items.filter(x=>sfvMenuAllowed(x[0]));
+  const teamActions=g.key==='team'?((canAddStaff?'<button type="button" onclick="sfvOpenWorkspace(\\'staff\\',\\'staffCreate\\')">＋ إضافة موظف</button>':'')+(me?.role==='owner'?'<button type="button" class="secondary" onclick="sfvOpenWorkspace(\\'ownerData\\')">عرض بيانات الموظفين والصلاحيات</button>':'')):'';
+  return '<article class="sfv-workspace-card '+(hidden.has(g.key)?'sfv-workspace-hidden':'')+'"><div class="sfv-workspace-top"><span class="sfv-workspace-icon">'+g.icon+'</span><div><h3>'+g.title+'</h3><span class="muted">'+items.length+' أدوات متاحة</span></div></div><p>'+g.desc+'</p><div class="sfv-workspace-metrics">'+metrics.map(m=>'<button type="button" class="sfv-workspace-metric" onclick="sfvOpenWorkspace(\\''+m.tab+'\\')"><small>'+m.label+'</small><b>'+m.value+'</b><span>فتح التفاصيل ←</span></button>').join('')+'</div><div class="sfv-workspace-actions">'+items.map(x=>'<button type="button" class="secondary" onclick="sfvOpenWorkspace(\\''+x[0]+'\\')">'+x[1]+'</button>').join('')+teamActions+'</div>'+(sfvWorkspaceCustomize?'<div class="sfv-workspace-edit"><button type="button" class="secondary" onclick="sfvWorkspaceMove(\\''+g.key+'\\',-1)" '+(index===0?'disabled':'')+'>↑ تحريك لأعلى</button><button type="button" class="secondary" onclick="sfvWorkspaceMove(\\''+g.key+'\\',1)" '+(index===visible.length-1?'disabled':'')+'>↓ تحريك لأسفل</button><button type="button" class="secondary" onclick="sfvWorkspaceHide(\\''+g.key+'\\','+(!hidden.has(g.key))+')">'+(hidden.has(g.key)?'إظهار القسم':'إخفاء من شاشتي')+'</button></div>':'')+'</article>';
+ }).join('')+
+ (sfvWorkspaceCustomize?'<div class="sfv-workspace-hint">تُحفظ تغييرات الترتيب والإظهار لهذه الشاشة على هذا الجهاز ولكل حساب بشكل مستقل. إخفاء بطاقة لا يغيّر صلاحياتك ولا يحذف بيانات القسم.</div>':'<div class="sfv-workspace-hint">اضغط على أي مؤشر لفتح بياناته الفعلية وإدارته. مثلاً: عدد الموظفين يفتح قائمة الفريق، ومنها الإضافة والتعديل والإيقاف ومراجعة الصلاحيات وفق رتبتك.</div>');
 }
