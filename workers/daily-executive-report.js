@@ -30,7 +30,7 @@ export async function prepareReport(env, day) {
 
   const [
     activeStaff, activeManagers, activeEmployees, departments,
-    newTasks, taskStates, completedTasks, newOrders, orderStates, orderTotals,
+    newTasks, taskStates, completedTasks, legacyOrders, legacyOrderStates, legacyOrderTotals,
     attendanceStates, leaveRequests, leaveStates, financeRows, financeTotals,
     activityRows, suggestions, reviews, featureRequests, invoices,
     payrollPayments, payrollDeductions, newFiles, notifications
@@ -61,9 +61,11 @@ export async function prepareReport(env, day) {
     first(env.DB, "SELECT COUNT(*) n FROM notifications WHERE created_at>=? AND created_at<?", start, end)
   ]);
 
-  const [visitorToday, paidPurchases, staffAttendance, taskAssignments] = await Promise.all([
-    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE event_type='view' AND created_at>=? AND created_at<?", start, end),
-    first(env.DB, "SELECT COUNT(DISTINCT customer_phone) n,COALESCE(SUM(total),0) total FROM orders WHERE created_at>=? AND created_at<? AND status IN ('مدفوع','paid')", start, end),
+  const [visitorToday, legacyVisitorToday, storeOrders, storeProducts, staffAttendance, taskAssignments] = await Promise.all([
+    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE source='store' AND event_type='view' AND created_at>=? AND created_at<?", start, end),
+    first(env.DB, "SELECT COUNT(DISTINCT visitor_hash) n FROM site_analytics WHERE source='legacy' AND event_type='view' AND created_at>=? AND created_at<?", start, end),
+    all(env.DB, "SELECT id,order_no,customer_name,customer_phone,total,status,payment_status,items_json,created_at FROM store_orders WHERE created_at>=? AND created_at<? ORDER BY created_at DESC", start, end),
+    all(env.DB, "SELECT id,wholesale_price FROM store_products"),
     all(env.DB, `SELECT u.id,u.name,u.role,d.name department_name,
       (SELECT a.kind FROM attendance a WHERE a.user_id=u.id AND a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 1) attendance_kind,
       (SELECT a.created_at FROM attendance a WHERE a.user_id=u.id AND a.created_at>=? AND a.created_at<? ORDER BY a.created_at DESC LIMIT 1) attendance_at
@@ -78,6 +80,21 @@ export async function prepareReport(env, day) {
       LEFT JOIN users assigner ON assigner.id=t.assigned_by
       ORDER BY t.created_at DESC`)
   ]);
+
+  const storeCostById = new Map(storeProducts.filter(x => !x.unavailable).map(x => [x.id, x.wholesale_price === null ? null : Number(x.wholesale_price)]));
+  let storeCompletedValue=0,storeCollectedValue=0,storeEstimatedGrossProfit=0,storeKnownCostOrders=0,storeMissingCostItems=0;
+  const storeOrderStatuses={};
+  for(const order of storeOrders.filter(x=>!x.unavailable)){
+    storeOrderStatuses[order.status]=(storeOrderStatuses[order.status]||0)+1;
+    if(order.status==='مكتمل')storeCompletedValue+=Number(order.total)||0;
+    if(order.payment_status==='مدفوع'||order.payment_status==='paid')storeCollectedValue+=Number(order.total)||0;
+    if(order.status==='مكتمل'){
+      let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
+      let cost=0,complete=true;
+      for(const item of items){const unit=storeCostById.get(item.id);if(unit===null||unit===undefined){complete=false;storeMissingCostItems++;}else cost+=unit*Number(item.quantity||0);}
+      if(complete){storeEstimatedGrossProfit+=(Number(order.total)||0)-cost;storeKnownCostOrders++;}
+    }
+  }
 
   const assignmentGroups = new Map();
   for (const task of taskAssignments.filter(x => !x.unavailable)) {
@@ -111,13 +128,25 @@ export async function prepareReport(env, day) {
       }))
     },
     orders: {
-      created_today: count(newOrders), total_value_today: Number(orderTotals?.total) || 0,
-      paid_purchases_today: count(paidPurchases), paid_purchase_value_today: Number(paidPurchases?.total)||0,
-      status_counts_today: statusCounts(orderStates)
+      source: 'new_store',
+      created_today: storeOrders.filter(x=>!x.unavailable).length,
+      completed_today: storeOrders.filter(x=>!x.unavailable&&x.status==='مكتمل').length,
+      completed_value_today: storeCompletedValue,
+      collected_value_today: storeCollectedValue,
+      estimated_gross_profit_today: storeEstimatedGrossProfit,
+      orders_with_known_wholesale_cost_today: storeKnownCostOrders,
+      missing_wholesale_cost_items_today: storeMissingCostItems,
+      status_counts_today: storeOrderStatuses
+    },
+    legacy_orders: {
+      source: 'legacy_system_history_only',
+      created_today: count(legacyOrders),
+      total_value_today: Number(legacyOrderTotals?.total)||0,
+      status_counts_today: statusCounts(legacyOrderStates)
     },
     attendance: { movements_by_type: statusCounts(attendanceStates) },
     leaves: { requests_today: count(leaveRequests), status_counts_today: statusCounts(leaveStates) },
-    visitors: { unique_today: count(visitorToday) },
+    visitors: { new_store_unique_today: count(visitorToday), legacy_unique_today: count(legacyVisitorToday) },
     finance: {
       income_today: Number(financeTotals?.income) || 0,
       expenses_today: Number(financeTotals?.expenses) || 0,
