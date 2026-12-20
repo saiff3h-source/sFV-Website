@@ -12,6 +12,7 @@ on:
       - "*.html"
       - "*.js"
       - "*.css"
+      - "_headers"
       - "wrangler.toml"
       - ".github/workflows/deploy-sfv-pages.yml"
 
