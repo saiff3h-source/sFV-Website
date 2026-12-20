@@ -87,7 +87,7 @@ export async function prepareReport(env, day) {
   for(const order of storeOrders.filter(x=>!x.unavailable)){
     storeOrderStatuses[order.status]=(storeOrderStatuses[order.status]||0)+1;
     if(order.status==='مكتمل')storeCompletedValue+=Number(order.total)||0;
-    if(order.payment_status==='مدفوع'||order.payment_status==='paid')storeCollectedValue+=Number(order.total)||0;
+    if(order.payment_status==='مدفوع'||order.payment_status==='paid'||order.payment_status==='محصل')storeCollectedValue+=Number(order.total)||0;
     if(order.status==='مكتمل'){
       let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
       let cost=0,complete=true;
