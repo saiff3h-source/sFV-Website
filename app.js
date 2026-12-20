@@ -263,6 +263,10 @@ async function loadBusinessAnalytics(){
   $('baOrders').textContent=Number(t.submitted_orders||0).toLocaleString('ar-SA');
   $('baPaidOrders').textContent=Number(t.paid_orders||0).toLocaleString('ar-SA');
   $('baRevenue').textContent=moneySAR(t.paid_revenue||0);
+  $('baCompletedValue').textContent=moneySAR(t.completed_value||0);
+  $('baGrossProfit').textContent=moneySAR(t.estimated_gross_profit||0);
+  $('baCostCoverage').textContent=Number(t.orders_with_known_costs||0).toLocaleString('ar-SA')+' طلب';
+  $('baLegacyVisitors').textContent=Number(t.legacy_visitors||0).toLocaleString('ar-SA');
   $('baToday').textContent=moneySAR(f.today_revenue||0);
   $('baTomorrow').textContent=moneySAR(f.tomorrow_revenue||0);
   $('baTomorrowDate').textContent=f.tomorrow_date?'لليوم التالي: '+f.tomorrow_date:'يتحدث التاريخ تلقائياً كل يوم';
