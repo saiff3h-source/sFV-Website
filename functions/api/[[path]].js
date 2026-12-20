@@ -127,8 +127,13 @@ async function ensureSchema(env){
  if(!sfvSchemaReady){
   sfvSchemaReady=(async()=>{
  const userColumns=await env.DB.prepare('PRAGMA table_info(users)').all();if(!userColumns.results.some(c=>c.name==='whatsapp_phone'))await env.DB.prepare('ALTER TABLE users ADD COLUMN whatsapp_phone TEXT').run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_analytics(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,event_type TEXT NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_analytics(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,event_type TEXT NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL,source TEXT NOT NULL DEFAULT 'legacy',page_path TEXT NOT NULL DEFAULT '')").run();
+  const analyticsColumns=await env.DB.prepare('PRAGMA table_info(site_analytics)').all();
+  const analyticsNames=new Set((analyticsColumns.results||[]).map(x=>x.name));
+  if(!analyticsNames.has('source'))await env.DB.prepare("ALTER TABLE site_analytics ADD COLUMN source TEXT NOT NULL DEFAULT 'legacy'").run();
+  if(!analyticsNames.has('page_path'))await env.DB.prepare("ALTER TABLE site_analytics ADD COLUMN page_path TEXT NOT NULL DEFAULT ''").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_analytics_day_type ON site_analytics(day_key,event_type)").run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_analytics_source_day ON site_analytics(source,day_key,event_type)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS site_performance(event_id TEXT PRIMARY KEY,visitor_hash TEXT NOT NULL,metric TEXT NOT NULL,value REAL NOT NULL,day_key TEXT NOT NULL,created_at TEXT NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_site_performance_day_metric ON site_performance(day_key,metric)").run();
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS security_rate_limits(rate_key TEXT PRIMARY KEY,count INTEGER NOT NULL,window_started INTEGER NOT NULL)').run();
@@ -371,9 +376,10 @@ export async function onRequest({request,env}) {
    }
   if(route==='analytics-event'&&method==='POST'){
    const b=await body(request),visitor=typeof b.visitor_id==='string'?b.visitor_id:'',kind=b.event_type;
+   const source=b.source==='store'?'store':'legacy',pagePath=typeof b.page_path==='string'?b.page_path.slice(0,180):'';
    if(!/^[a-f0-9-]{20,80}$/i.test(visitor)||!['view','active'].includes(kind))return fail('بيانات الزيارة غير صحيحة.',400);
-   const visitorHash=await digest('sfv-analytics-v1:'+visitor),day=riyadhDay(),eventId=await digest(visitorHash+':'+day+':'+kind);
-   await env.DB.prepare('INSERT OR IGNORE INTO site_analytics(event_id,visitor_hash,event_type,day_key,created_at) VALUES(?,?,?,?,?)').bind(eventId,visitorHash,kind,day,new Date().toISOString()).run();
+   const visitorHash=await digest('sfv-analytics-v1:'+visitor),day=riyadhDay(),eventId=await digest(visitorHash+':'+day+':'+kind+':'+source);
+   await env.DB.prepare('INSERT OR IGNORE INTO site_analytics(event_id,visitor_hash,event_type,day_key,created_at,source,page_path) VALUES(?,?,?,?,?,?,?)').bind(eventId,visitorHash,kind,day,new Date().toISOString(),source,pagePath).run();
    return json({ok:true});
   }
   if(route==='performance-event'&&method==='POST'){
@@ -690,19 +696,36 @@ export async function onRequest({request,env}) {
    const weekStart=weekStartDate.toISOString().slice(0,10),monthStart=today.slice(0,7)+'-01',historyStartDate=new Date(todayDate);
    historyStartDate.setUTCDate(historyStartDate.getUTCDate()-29);
    const historyStart=historyStartDate.toISOString().slice(0,10),periodStart=weekStart<monthStart?weekStart:monthStart,dataStart=historyStart<periodStart?historyStart:periodStart;
-   const visitorsRange=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors FROM site_analytics WHERE day_key>=? GROUP BY day_key ORDER BY day_key").bind(dataStart).all();
-   const visitorPeriods=await env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN day_key=? THEN visitor_hash END) today,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) week,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) month FROM site_analytics WHERE event_type='view' AND day_key>=?").bind(today,weekStart,monthStart,periodStart).first();
+   const visitorsRange=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors FROM site_analytics WHERE source='store' AND day_key>=? GROUP BY day_key ORDER BY day_key").bind(dataStart).all();
+   const visitorPeriods=await env.DB.prepare("SELECT COUNT(DISTINCT CASE WHEN day_key=? THEN visitor_hash END) today,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) week,COUNT(DISTINCT CASE WHEN day_key>=? THEN visitor_hash END) month FROM site_analytics WHERE source='store' AND event_type='view' AND day_key>=?").bind(today,weekStart,monthStart,periodStart).first();
+   const legacyVisitors=await env.DB.prepare("SELECT COUNT(DISTINCT visitor_hash) visitors FROM site_analytics WHERE source='legacy' AND event_type='view'").first();
    const visitorsByDay=new Map((visitorsRange.results||[]).map(x=>[x.day_key,Number(x.visitors||0)]));
    const visitorHistory=[];
    for(let i=29;i>=0;i--){const d=new Date(todayDate);d.setUTCDate(d.getUTCDate()-i);const key=d.toISOString().slice(0,10);visitorHistory.push({day:key,visitors:visitorsByDay.get(key)||0});}
-   const visits=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors,COUNT(DISTINCT CASE WHEN event_type='active' THEN visitor_hash END) active_users FROM site_analytics WHERE day_key>=date('now','+3 hours','-7 days') GROUP BY day_key ORDER BY day_key").all();
+   const visits=await env.DB.prepare("SELECT day_key,COUNT(DISTINCT CASE WHEN event_type='view' THEN visitor_hash END) visitors,COUNT(DISTINCT CASE WHEN event_type='active' THEN visitor_hash END) active_users FROM site_analytics WHERE source='store' AND day_key>=date('now','+3 hours','-7 days') GROUP BY day_key ORDER BY day_key").all();
    const performance=await env.DB.prepare("SELECT metric,ROUND(AVG(value),2) average_value,COUNT(*) samples FROM site_performance WHERE day_key>=date('now','+3 hours','-7 days') GROUP BY metric").all();
    const perfMap=Object.fromEntries((performance.results||[]).map(x=>[x.metric,{average:Number(x.average_value||0),samples:Number(x.samples||0)}]));
-   const orders=await env.DB.prepare("SELECT substr(datetime(created_at,'+3 hours'),1,10) day_key,COUNT(*) submitted_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN 1 ELSE 0 END) paid_orders,SUM(CASE WHEN status IN ('مدفوع','paid') THEN total ELSE 0 END) paid_revenue FROM orders WHERE datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-7 days') GROUP BY substr(datetime(created_at,'+3 hours'),1,10)").all();
-   const vm=new Map((visits.results||[]).map(x=>[x.day_key,x])),om=new Map((orders.results||[]).map(x=>[x.day_key,x])),history=[];
-   for(let i=7;i>=0;i--){const d=new Date(Date.now()-i*86400000),key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(d),v=vm.get(key)||{},o=om.get(key)||{};history.push({day:key,visitors:Number(v.visitors||0),active_users:Number(v.active_users||0),submitted_orders:Number(o.submitted_orders||0),paid_orders:Number(o.paid_orders||0),paid_revenue:Number(o.paid_revenue||0)});}
+   const storeOrders=await env.DB.prepare("SELECT id,order_no,total,status,payment_status,items_json,created_at FROM store_orders WHERE datetime(created_at,'+3 hours')>=datetime('now','+3 hours','-7 days') ORDER BY created_at").all().catch(()=>({results:[]}));
+   const storeProducts=await env.DB.prepare("SELECT id,wholesale_price FROM store_products").all().catch(()=>({results:[]}));
+   const costs=new Map((storeProducts.results||[]).map(x=>[x.id,x.wholesale_price===null?null:Number(x.wholesale_price)]));
+   const orderRows=storeOrders.results||[],byDay=new Map();
+   let collectedRevenue=0,completedValue=0,estimatedGrossProfit=0,knownCostOrders=0,missingCostItems=0;
+   for(const order of orderRows){
+    const key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(order.created_at));
+    if(!byDay.has(key))byDay.set(key,{day_key:key,submitted_orders:0,paid_orders:0,paid_revenue:0,completed_orders:0,completed_value:0});
+    const day=byDay.get(key);day.submitted_orders++;if(order.status==='مكتمل'){day.completed_orders++;day.completed_value+=Number(order.total)||0;completedValue+=Number(order.total)||0;}
+    if(order.payment_status==='مدفوع'||order.payment_status==='paid'){day.paid_orders++;day.paid_revenue+=Number(order.total)||0;collectedRevenue+=Number(order.total)||0;}
+    if(order.status==='مكتمل'){
+     let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
+     let orderCost=0,complete=true;
+     for(const item of items){const cost=costs.get(item.id);if(cost===null||cost===undefined){complete=false;missingCostItems++;continue;}orderCost+=cost*Number(item.quantity||0);}
+     if(complete){estimatedGrossProfit+=Number(order.total)-orderCost;knownCostOrders++;}
+    }
+   }
+   const history=[];
+   for(let i=7;i>=0;i--){const d=new Date(Date.now()-i*86400000),key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(d),v=(visits.results||[]).find(x=>x.day_key===key)||{},o=byDay.get(key)||{};history.push({day:key,visitors:Number(v.visitors||0),active_users:Number(v.active_users||0),submitted_orders:Number(o.submitted_orders||0),paid_orders:Number(o.paid_orders||0),paid_revenue:Number(o.paid_revenue||0),completed_orders:Number(o.completed_orders||0),completed_value:Number(o.completed_value||0)});}
    const displayHistory=history.slice(1),sum=k=>displayHistory.reduce((n,x)=>n+Number(x[k]||0),0),completedDays=history.slice(0,7),tomorrowAverage=completedDays.reduce((n,x)=>n+Number(x.paid_revenue||0),0)/7,now=new Date(),parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Riyadh',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now),p=Object.fromEntries(parts.map(x=>[x.type,x.value])),hours=Math.max(1,Math.min(24,Number(p.hour||0)+Number(p.minute||0)/60)),tomorrow=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(now.getTime()+86400000)),todayRow=history.find(x=>x.day===today)||{paid_revenue:0};
-   return json({history:displayHistory,visitor_history:visitorHistory,visitor_periods:{today:Number(visitorPeriods?.today||0),week:Number(visitorPeriods?.week||0),month:Number(visitorPeriods?.month||0),today_date:today,week_start:weekStart,week_end:today,month_start:monthStart,month_end:today},totals:{visitors:sum('visitors'),active_users:sum('active_users'),submitted_orders:sum('submitted_orders'),paid_orders:sum('paid_orders'),paid_revenue:sum('paid_revenue')},performance:perfMap,forecast:{today_date:today,tomorrow_date:tomorrow,today_revenue:Math.round(Number(todayRow.paid_revenue||0)/hours*24*100)/100,tomorrow_revenue:Math.round(tomorrowAverage*100)/100,method:'متوسط الإيرادات المدفوعة لآخر 7 أيام مكتملة؛ يتغير تاريخ التوقع تلقائياً كل يوم'}});
+   return json({history:displayHistory,visitor_history:visitorHistory,visitor_periods:{today:Number(visitorPeriods?.today||0),week:Number(visitorPeriods?.week||0),month:Number(visitorPeriods?.month||0),today_date:today,week_start:weekStart,week_end:today,month_start:monthStart,month_end:today},totals:{visitors:sum('visitors'),active_users:sum('active_users'),submitted_orders:sum('submitted_orders'),paid_orders:sum('paid_orders'),paid_revenue:sum('paid_revenue'),completed_orders:sum('completed_orders'),completed_value:sum('completed_value'),estimated_gross_profit:estimatedGrossProfit,orders_with_known_costs:knownCostOrders,missing_cost_items:missingCostItems,legacy_visitors: Number(legacyVisitors?.visitors||0)},performance:perfMap,forecast:{today_date:today,tomorrow_date:tomorrow,today_revenue:Math.round(Number(todayRow.paid_revenue||0)/hours*24*100)/100,tomorrow_revenue:Math.round(tomorrowAverage*100)/100,method:'متوسط الإيرادات المحصلة من طلبات المتجر الجديد لآخر 7 أيام مكتملة'}});
   }
   if(route==='security-backup'&&method==='POST'){
    if(u.role!=='owner')return fail('إنشاء النسخ الأمنية متاح للرئيس التنفيذي فقط.',403);
