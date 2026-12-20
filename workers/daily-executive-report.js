@@ -91,7 +91,7 @@ export async function prepareReport(env, day) {
     if(order.status==='مكتمل'){
       let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
       let cost=0,complete=true;
-      for(const item of items){const unit=storeCostById.get(item.id);if(unit===null||unit===undefined){complete=false;storeMissingCostItems++;}else cost+=unit*Number(item.quantity||0);}
+      for(const item of items){const unit=Object.prototype.hasOwnProperty.call(item,'wholesale_price')?(item.wholesale_price===null?null:Number(item.wholesale_price)):storeCostById.get(item.id);if(unit===null||unit===undefined||!Number.isFinite(unit)){complete=false;storeMissingCostItems++;}else cost+=unit*Number(item.quantity||0);}
       if(complete){storeEstimatedGrossProfit+=(Number(order.total)||0)-cost;storeKnownCostOrders++;}
     }
   }
