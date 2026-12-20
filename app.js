@@ -341,7 +341,7 @@ async function addOwnerStaffRecord(id){
 }
 async function refresh(){try{
  const [dashboard,areaPermissions]=await Promise.all([api('dashboard'),api('staff-area-permissions').catch(()=>null)]);
- data=dashboard;staffAreaPermissionData=areaPermissions;applyRoleAreaVisibility();applyAreaPermissionControls();
+ data=dashboard;staffAreaPermissionData=areaPermissions;applyRoleAreaVisibility();applyAreaPermissionControls();renderSFVWorkspace();
  $('staffCount').textContent=data.staff.filter(s=>!s.terminated_at&&s.active).length;
  const self=data.staff.find(x=>x.id===me.id)||me;const p=$('sfvMyPhoto');if(p)sfvApplyPhoto(p,self.profile_photo_data);$('sfvMyName')&&($('sfvMyName').textContent=self.name||'ملفي الشخصي');$('sfvMyRole')&&($('sfvMyRole').textContent=roleName(self.role)+(self.department_name?' · '+self.department_name:''));$('sfvKpiStaff')&&($('sfvKpiStaff').textContent=String(data.staff.filter(x=>x.active&&!x.terminated_at).length));$('sfvKpiTasks')&&($('sfvKpiTasks').textContent=String(data.tasks.length));const sfDone=data.tasks.filter(x=>x.status==='مكتملة').length,sfOpen=data.tasks.filter(x=>!['مكتملة','ملغاة'].includes(x.status)).length;$('sfvKpiDone')&&($('sfvKpiDone').textContent=String(sfDone));$('sfvKpiOpen')&&($('sfvKpiOpen').textContent=String(sfOpen));$('sfvDeleteAllPhotos')?.classList.toggle('hidden',me.role!=='owner');
  const activeStaff=data.staff.filter(x=>x.active&&!x.terminated_at);const taskGroups=[{label:'مكتملة',count:data.tasks.filter(x=>x.status==='مكتملة').length},{label:'قيد التنفيذ',count:data.tasks.filter(x=>!['مكتملة','ملغاة'].includes(x.status))},{label:'ملغاة',count:data.tasks.filter(x=>x.status==='ملغاة').length}];const taskTotal=Math.max(1,data.tasks.length);const taskChart=$('sfvTaskChart');if(taskChart)taskChart.innerHTML=taskGroups.map(g=>'<div class="sfv-bar-row"><span>'+g.label+'</span><div class="sfv-bar-track"><div class="sfv-bar-fill" style="width:'+Math.round(g.count/taskTotal*100)+'%"></div></div><b>'+g.count+'</b></div>').join('')+'<small class="muted">الإجمالي: '+data.tasks.length+' مهمة</small>';const roleCounts={};activeStaff.forEach(x=>{const label=roleName(x.role);roleCounts[label]=(roleCounts[label]||0)+1});const maxRole=Math.max(1,...Object.values(roleCounts));const roleChart=$('sfvRoleChart');if(roleChart)roleChart.innerHTML=Object.entries(roleCounts).map(([label,count])=>'<div class="sfv-bar-row"><span>'+esc(label)+'</span><div class="sfv-bar-track"><div class="sfv-bar-fill" style="width:'+Math.round(count/maxRole*100)+'%"></div></div><b>'+count+'</b></div>').join('')||'<p class="muted">لا توجد بيانات فريق متاحة لهذا الحساب.</p>';const feed=$('sfvActivityFeed');if(feed)feed.innerHTML=(data.activity||[]).slice(0,6).map(x=>'<div class="sfv-activity-item">'+(x.user_name?'<b>'+esc(x.user_name)+'</b> · ':'')+esc(x.message)+'<small>'+esc(formatDate(x.created_at))+'</small></div>').join('')||'<p class="muted">لا توجد نشاطات متاحة لهذا الحساب.</p>';const personal=$('sfvPersonalSummary');if(personal)personal.innerHTML='<p>المهام المكتملة: <b>'+sfDone+'</b></p><p>المهام المفتوحة: <b>'+sfOpen+'</b></p><p>حالة الحساب: <b>'+(self.active?'نشط':'موقوف')+'</b></p><p>القسم: <b>'+esc(self.department_name||'غير محدد')+'</b></p>';
@@ -1024,4 +1024,23 @@ async function loadControlCenter(){
   if(status)status.textContent=failures.length?'تم تحميل جزء من البيانات؛ تعذر جلب بعض المؤشرات.':'تم تحديث مؤشرات الإدارات بنجاح.';
   if(updated)updated.textContent='آخر تحديث: '+formatDate(new Date().toISOString())+' · مؤشرات مجمعة من وحدات النظام الحالية.';
  }catch(e){if(status)status.textContent='تعذر تحميل مركز القيادة: '+e.message;if(tasksBox)tasksBox.innerHTML='<div class="task">تعذر جمع المؤشرات. تحقق من الاتصال ثم أعد المحاولة.</div>';}
+}
+
+
+function sfvOpenWorkspace(id){
+ const buttons=[...document.querySelectorAll('.sfv-sidebar .tab')];
+ const btn=buttons.find(x=>(x.getAttribute('onclick')||'').includes("'"+id+"'"))||null;
+ showTab(id,btn);
+}
+function renderSFVWorkspace(){
+ const box=$('sfvWorkspace');if(!box||!me)return;
+ const groups=[
+  {title:'عملك اليوم',icon:'◷',desc:'تابع المطلوب منك وسجّل حضورك وتواصل مع فريقك.',items:[['tasks','مهامي'],['attendance','الحضور'],['leaves','الإجازات'],['rooms','قاعات الفريق']]},
+  {title:'إدارة الفريق',icon:'♙',desc:'إدارة الأشخاص والأقسام ومتابعة الملفات حسب صلاحيتك.',items:[['staff','الفريق'],['departments','الأقسام'],['files','الملفات'],['staffMonitor','متابعة الفريق']]},
+  {title:'المتجر والعملاء',icon:'▣',desc:'تابع الطلبات والعملاء وتجربة الشراء في مكان واحد.',items:[['storeManagement','المتجر'],['orders','الطلبات'],['customers','العملاء'],['reviews','التقييمات'],['customerSuggestions','اقتراحات العملاء'],['customerEngagement','تفاعل العملاء']]},
+  {title:'المال والتقارير',icon:'◈',desc:'شاهد المؤشرات المالية والتقارير والسجلات المتاحة لرتبتك.',items:[['finance','المالية'],['invoices','الفواتير'],['reports','التقارير'],['reportArchive','أرشيف التقارير'],['businessAnalytics','تحليلات الأعمال'],['audit','سجل الرقابة']]},
+  {title:'القيادة والأمان',icon:'⬡',desc:'أدوات الإشراف والقيادة والحماية، وتظهر فقط للمصرح لهم.',items:[['controlCenter','غرفة القيادة'],['assistant','المساعد التنفيذي'],['ownerDashboard','أداء الشركة'],['secretAgent','المتابعة الخاصة'],['secretRoom','الغرفة السرية'],['roleLab','الصلاحيات']]}
+ ];
+ const visible=groups.map(g=>({...g,items:g.items.filter(x=>sfvMenuAllowed(x[0]))})).filter(g=>g.items.length);
+ box.innerHTML=visible.map(g=>'<article class="sfv-workspace-card"><div class="sfv-workspace-top"><span class="sfv-workspace-icon">'+g.icon+'</span><div><h3>'+g.title+'</h3><span class="muted">'+g.items.length+' أدوات متاحة</span></div></div><p>'+g.desc+'</p><div class="sfv-workspace-actions">'+g.items.map(x=>'<button type="button" class="secondary" onclick="sfvOpenWorkspace(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div></article>').join('')+'<div class="sfv-workspace-hint">تظهر لك الأدوات التي تسمح بها رتبتك فقط. استخدم هذه البطاقات للوصول السريع، أو افتح قائمة الأقسام للتنقل بالطريقة المعتادة.</div>';
 }
