@@ -1,4 +1,9 @@
-const $=id=>document.getElementById(id);let categories=[],products=[],activeCategory='',cart=[];
+const $=id=>document.getElementById(id);
+const sfvStoreVisitor=(()=>{try{let id=localStorage.getItem('sfv_store_visitor');if(!id){id=crypto.randomUUID?crypto.randomUUID():([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));localStorage.setItem('sfv_store_visitor',id)}return id}catch{return crypto.randomUUID?crypto.randomUUID():'sfv-store-'+Date.now()+'-'+Math.random().toString(16).slice(2)}})();
+function trackSFVStore(event_type){fetch('/api/analytics-event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({visitor_id:sfvStoreVisitor,event_type,source:'store',page_path:location.pathname})}).catch(()=>{});}
+trackSFVStore('view');
+trackSFVStore('active');
+let categories=[],products=[],activeCategory='',cart=[];
 const techCategories=[
 {icon:'💻',name:'أجهزة الكمبيوتر',key:'computers',terms:['كمبيوتر','computer','desktop','pc','لابتوب','laptop','workstation']},
 {icon:'🖥️',name:'الشاشات',key:'monitors',terms:['شاشة','monitor','display']},
