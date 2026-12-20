@@ -185,6 +185,30 @@ async function ensureStore(env){
   }
  }
 
+
+ // Second verified exact-model batch. All remain quote-only until the owner confirms
+ // landed cost, retail price, warranty terms, and physically verified stock.
+ const generalCatalogVersion='2026-12-general-model-catalog-v1';
+ const generalDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(generalCatalogVersion).first();
+ if(!generalDone){
+  const stamp=new Date().toISOString();
+  const generalCatalog=[
+   ['SFV-NET-AX55','راوتر TP-Link Archer AX55 Wi-Fi 6','TP-Link','Archer AX55','https://images-cdn.ubuy.co.in/66b5da391c039665604d6bc9-tp-link-next-gen-wi-fi-6-ax3000-mbps.jpg','راوتر AX3000 ثنائي النطاق بمعيار Wi-Fi 6، يدعم سرعات تصل إلى 2402Mbps على 5GHz و574Mbps على 2.4GHz وأربع هوائيات خارجية.'],
+   ['SFV-PRN-L3250','طابعة Epson EcoTank L3250 متعددة الوظائف','Epson','C11CJ67418','https://zayoom.com/cdn/shop/files/EpsonEcoTankL3250All-in-OneInkTankPrinter2.jpg?v=1761559357&width=1500','طابعة A4 ملونة للطباعة والنسخ والمسح الضوئي مع Wi-Fi Direct وخزانات حبر قابلة لإعادة التعبئة.'],
+   ['SFV-STO-MYPAS1TB','قرص WD My Passport خارجي 1TB','Western Digital','WDBYVG0010BBK','https://cdn.mafrservices.com/sys-master-root/h56/he1/13897559998494/1674286_main.jpg','قرص HDD خارجي محمول بسعة 1TB وواجهة USB 3.2 Gen 1؛ يجب تأكيد رقم القطعة الإقليمي والضمان عند التوريد.'],
+   ['SFV-PWR-SMV1000','مزود طاقة APC Easy UPS 1000VA','APC','SMV1000I-MSX','https://microless.com/cdn/products/46d0cd8ccae63741c1101a6346a07718-hi.jpg','مزود طاقة غير منقطع Line Interactive بقدرة 1000VA/700W وجهد 230V مع شاشة LCD؛ يلزم التحقق من نوع المقبس والبطارية والضمان.'],
+   ['SFV-OFF-SCAN2600','ماسح مستندات HP ScanJet Pro 2600 f1','HP','20G05A','https://th-media.apjonlinecdn.com/catalog/product/cache/b3b166914d87ce343d4dc5ec5117b502/2/0/20G05A-1_T1679021876.png','ماسح مستندات HP ScanJet Pro 2600 f1 برقم المنتج 20G05A، مع وحدة تغذية تلقائية ومسح مزدوج؛ اتصال USB.']
+  ];
+  const ops=[];
+  for(const [sku,name,brand,model,image,description] of generalCatalog){
+   const category=sku.startsWith('SFV-NET-')?'networking':sku.startsWith('SFV-PRN-')?'printers':sku.startsWith('SFV-STO-')?'storage':sku.startsWith('SFV-PWR-')?'power':'office';
+   const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug=? AND active=1").bind(category).first();
+   if(cat)ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,stamp,stamp));
+  }
+  ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(generalCatalogVersion,stamp));
+  await env.DB.batch(ops);
+ }
+
 // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
@@ -201,7 +225,7 @@ export async function onRequest({request,env,params}){
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>20)return fail('السلة فارغة أو غير صحيحة.');
    const merged=new Map();for(const x of b.items){const q=Number(x.quantity);if(typeof x.id!=='string'||!Number.isInteger(q)||q<1||q>10)return fail('تحقق من المنتجات والكميات.');merged.set(x.id,(merged.get(x.id)||0)+q);}
    const items=[];let total=0;
-   for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity,wholesale_price FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),wholesale_price:p.wholesale_price===null?null:Number(p.wholesale_price),quantity:q});total+=Number(p.price)*q;}
+   for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity,wholesale_price FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.price)<=0)return fail('هذا المنتج بانتظار اعتماد السعر النهائي؛ اطلب عرض سعر بدلاً من الشراء.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),wholesale_price:p.wholesale_price===null?null:Number(p.wholesale_price),quantity:q});total+=Number(p.price)*q;}
    const oid=id(),now=new Date().toISOString(),orderNo='SFV-'+now.slice(2,10).replace(/-/g,'')+'-'+oid.slice(0,6).toUpperCase();
    await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
    return json({ok:true,order_no:orderNo,total,status:'جديد'});
