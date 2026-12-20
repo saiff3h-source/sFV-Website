@@ -161,7 +161,31 @@ async function ensureStore(env){
   await env.DB.batch(modelUpdates);
  }
 
- // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
+ 
+ // Exact-model security catalog batch. Prices and stock stay unpublished until owner verification.
+ const securityCatalog = [
+ ['SFV-SEC-CAM2143','كاميرا مراقبة Hikvision Dome بدقة 4MP','Hikvision','DS-2CD2143G2-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2143G2-IS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D8%A7%D8%AE%D9%84%D9%8A%D8%A9-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88-%D8%AF%D9%82%D8%A9-4-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-%D9%85%D9%82%D8%A7%D9%88%D9%85%D8%A9-%D9%84%D9%84%D9%85%D8%A7%D8%A1-%D9%88%D8%A7%D9%84%D8%BA%D8%A8%D8%A7%D8%B1-1.jpg','كاميرا شبكة ثابتة بدقة 4MP وعدسة ثابتة ومقاومة للعوامل الجوية IP67. يجب تأكيد العدسة والملحقات والضمان قبل التوريد.'],
+ ['SFV-SEC-CAM2155','كاميرا مراقبة Hikvision Dome بدقة 5MP','Hikvision','DS-2CD2155FWD-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2155FWD-IS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D8%A7%D8%AE%D9%84%D9%8A%D8%A9-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88%D8%AF%D9%82%D8%A9-5-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-%D9%88%D9%84%D8%B1%D8%A4%D9%8A%D8%A9-%D9%84%D9%8A%D9%84%D9%8A%D8%A9-%D8%AA%D8%B5%D9%84-%D9%84-30-%D9%85%D8%AA%D8%B1.jpg','كاميرا شبكة داخلية بدقة 5MP ورؤية ليلية حتى 30 متراً وفق بيانات الموديل.'],
+ ['SFV-SEC-CAM2163','كاميرا مراقبة Hikvision Dome بدقة 6MP','Hikvision','DS-2CD2163G2-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2163G2-Is-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D9%88%D9%88%D9%85-%D8%A8%D8%AF%D9%82%D8%A9-6MP-4-600x600.png','كاميرا Dome شبكية بدقة 6MP مع WDR وتصنيف IP67 ومقاومة عبث IK10 حسب مواصفات الموديل.'],
+ ['SFV-SEC-CAM10KF','كاميرا مراقبة Hikvision Bullet بدقة 5MP','Hikvision','DS-2CE10KF0T-FS','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CE10KF0T-FS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AE%D8%A7%D8%B1%D8%AC%D9%8A%D8%A9-%D9%85%D9%8A%D9%86%D9%8A-%D8%A8%D9%88%D9%84%D9%8A%D8%AA-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%A8%D8%A4%D8%B1%D9%8A%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88%D8%AF%D9%82%D8%A9-5-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-600x789.png','كاميرا Bullet خارجية بدقة 5MP؛ يجب تأكيد توافق جهاز التسجيل ونوع التوصيل قبل البيع.'],
+ ['SFV-SEC-DVR7208','مسجل مراقبة Hikvision DVR ثماني القنوات','Hikvision','iDS-7208HUHI-M1/S','https://ssc-sa.com/wp-content/uploads/2024/04/%D8%AC%D9%87%D8%A7%D8%B2-%D8%AA%D8%B3%D8%AC%D9%8A%D9%84-%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-IDS-7208HUHI-%D8%AB%D9%85%D8%A7%D9%86-%D9%82%D9%86%D9%88%D8%A7%D8%AA-DVR-1-600x600.webp','مسجل DVR بثماني قنوات يدعم عدة أنواع من إشارات الفيديو؛ سعة القرص الصلب غير مشمولة ويجب تحديدها في عرض السعر.']
+ ];
+ const securityVersion='2026-12-security-model-catalog-v1';
+ const securityDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(securityVersion).first();
+ if(!securityDone){
+  const stamp=new Date().toISOString();
+  const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug='security' AND active=1").first();
+  if(cat){
+   const ops=[];
+   for(const [sku,name,brand,model,image,description] of securityCatalog){
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,stamp,stamp));
+   }
+   ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(securityVersion,stamp));
+   await env.DB.batch(ops);
+  }
+ }
+
+// Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
 async function owner(request,env){const user=await sessionUser(request,env);return user?.role==='owner'?user:null}
