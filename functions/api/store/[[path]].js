@@ -161,7 +161,80 @@ async function ensureStore(env){
   await env.DB.batch(modelUpdates);
  }
 
- // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
+ 
+ // Exact-model security catalog batch. Prices and stock stay unpublished until owner verification.
+ const securityCatalog = [
+ ['SFV-SEC-CAM2143','كاميرا مراقبة Hikvision Dome بدقة 4MP','Hikvision','DS-2CD2143G2-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2143G2-IS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D8%A7%D8%AE%D9%84%D9%8A%D8%A9-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88-%D8%AF%D9%82%D8%A9-4-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-%D9%85%D9%82%D8%A7%D9%88%D9%85%D8%A9-%D9%84%D9%84%D9%85%D8%A7%D8%A1-%D9%88%D8%A7%D9%84%D8%BA%D8%A8%D8%A7%D8%B1-1.jpg','كاميرا شبكة ثابتة بدقة 4MP وعدسة ثابتة ومقاومة للعوامل الجوية IP67. يجب تأكيد العدسة والملحقات والضمان قبل التوريد.'],
+ ['SFV-SEC-CAM2155','كاميرا مراقبة Hikvision Dome بدقة 5MP','Hikvision','DS-2CD2155FWD-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2155FWD-IS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D8%A7%D8%AE%D9%84%D9%8A%D8%A9-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88%D8%AF%D9%82%D8%A9-5-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-%D9%88%D9%84%D8%B1%D8%A4%D9%8A%D8%A9-%D9%84%D9%8A%D9%84%D9%8A%D8%A9-%D8%AA%D8%B5%D9%84-%D9%84-30-%D9%85%D8%AA%D8%B1.jpg','كاميرا شبكة داخلية بدقة 5MP ورؤية ليلية حتى 30 متراً وفق بيانات الموديل.'],
+ ['SFV-SEC-CAM2163','كاميرا مراقبة Hikvision Dome بدقة 6MP','Hikvision','DS-2CD2163G2-I-S','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CD2163G2-Is-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AF%D9%88%D9%88%D9%85-%D8%A8%D8%AF%D9%82%D8%A9-6MP-4-600x600.png','كاميرا Dome شبكية بدقة 6MP مع WDR وتصنيف IP67 ومقاومة عبث IK10 حسب مواصفات الموديل.'],
+ ['SFV-SEC-CAM10KF','كاميرا مراقبة Hikvision Bullet بدقة 5MP','Hikvision','DS-2CE10KF0T-FS','https://ssc-sa.com/wp-content/uploads/2024/05/%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-DS-2CE10KF0T-FS-%D9%83%D8%A7%D9%85%D9%8A%D8%B1%D8%A7-%D9%85%D8%B1%D8%A7%D9%82%D8%A8%D8%A9-%D8%AE%D8%A7%D8%B1%D8%AC%D9%8A%D8%A9-%D9%85%D9%8A%D9%86%D9%8A-%D8%A8%D9%88%D9%84%D9%8A%D8%AA-%D8%A8%D8%B9%D8%AF%D8%B3%D8%A9-%D8%A8%D8%A4%D8%B1%D9%8A%D8%A9-%D8%AB%D8%A7%D8%A8%D8%AA%D8%A9-%D9%88%D8%AF%D9%82%D8%A9-5-%D9%85%D9%8A%D8%AC%D8%A7-%D8%A8%D9%8A%D9%83%D8%B3%D9%84-600x789.png','كاميرا Bullet خارجية بدقة 5MP؛ يجب تأكيد توافق جهاز التسجيل ونوع التوصيل قبل البيع.'],
+ ['SFV-SEC-DVR7208','مسجل مراقبة Hikvision DVR ثماني القنوات','Hikvision','iDS-7208HUHI-M1/S','https://ssc-sa.com/wp-content/uploads/2024/04/%D8%AC%D9%87%D8%A7%D8%B2-%D8%AA%D8%B3%D8%AC%D9%8A%D9%84-%D9%87%D9%8A%D9%83-%D9%81%D9%8A%D8%AC%D9%86-IDS-7208HUHI-%D8%AB%D9%85%D8%A7%D9%86-%D9%82%D9%86%D9%88%D8%A7%D8%AA-DVR-1-600x600.webp','مسجل DVR بثماني قنوات يدعم عدة أنواع من إشارات الفيديو؛ سعة القرص الصلب غير مشمولة ويجب تحديدها في عرض السعر.']
+ ];
+ const securityVersion='2026-12-security-model-catalog-v1';
+ const securityDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(securityVersion).first();
+ if(!securityDone){
+  const stamp=new Date().toISOString();
+  const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug='security' AND active=1").first();
+  if(cat){
+   const ops=[];
+   for(const [sku,name,brand,model,image,description] of securityCatalog){
+    ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,stamp,stamp));
+   }
+   ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(securityVersion,stamp));
+   await env.DB.batch(ops);
+  }
+ }
+
+
+ // Second verified exact-model batch. All remain quote-only until the owner confirms
+ // landed cost, retail price, warranty terms, and physically verified stock.
+ const generalCatalogVersion='2026-12-general-model-catalog-v1';
+ const generalDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(generalCatalogVersion).first();
+ if(!generalDone){
+  const stamp=new Date().toISOString();
+  const generalCatalog=[
+   ['SFV-NET-AX55','راوتر TP-Link Archer AX55 Wi-Fi 6','TP-Link','Archer AX55','https://images-cdn.ubuy.co.in/66b5da391c039665604d6bc9-tp-link-next-gen-wi-fi-6-ax3000-mbps.jpg','راوتر AX3000 ثنائي النطاق بمعيار Wi-Fi 6، يدعم سرعات تصل إلى 2402Mbps على 5GHz و574Mbps على 2.4GHz وأربع هوائيات خارجية.'],
+   ['SFV-PRN-L3250','طابعة Epson EcoTank L3250 متعددة الوظائف','Epson','C11CJ67418','https://zayoom.com/cdn/shop/files/EpsonEcoTankL3250All-in-OneInkTankPrinter2.jpg?v=1761559357&width=1500','طابعة A4 ملونة للطباعة والنسخ والمسح الضوئي مع Wi-Fi Direct وخزانات حبر قابلة لإعادة التعبئة.'],
+   ['SFV-STO-MYPAS1TB','قرص WD My Passport خارجي 1TB','Western Digital','WDBYVG0010BBK','https://cdn.mafrservices.com/sys-master-root/h56/he1/13897559998494/1674286_main.jpg','قرص HDD خارجي محمول بسعة 1TB وواجهة USB 3.2 Gen 1؛ يجب تأكيد رقم القطعة الإقليمي والضمان عند التوريد.'],
+   ['SFV-PWR-SMV1000','مزود طاقة APC Easy UPS 1000VA','APC','SMV1000I-MSX','https://microless.com/cdn/products/46d0cd8ccae63741c1101a6346a07718-hi.jpg','مزود طاقة غير منقطع Line Interactive بقدرة 1000VA/700W وجهد 230V مع شاشة LCD؛ يلزم التحقق من نوع المقبس والبطارية والضمان.'],
+   ['SFV-OFF-SCAN2600','ماسح مستندات HP ScanJet Pro 2600 f1','HP','20G05A','https://th-media.apjonlinecdn.com/catalog/product/cache/b3b166914d87ce343d4dc5ec5117b502/2/0/20G05A-1_T1679021876.png','ماسح مستندات HP ScanJet Pro 2600 f1 برقم المنتج 20G05A، مع وحدة تغذية تلقائية ومسح مزدوج؛ اتصال USB.']
+  ];
+  const ops=[];
+  for(const [sku,name,brand,model,image,description] of generalCatalog){
+   const category=sku.startsWith('SFV-NET-')?'networking':sku.startsWith('SFV-PRN-')?'printers':sku.startsWith('SFV-STO-')?'storage':sku.startsWith('SFV-PWR-')?'power':'office';
+   const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug=? AND active=1").bind(category).first();
+   if(cat)ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,'',1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,stamp,stamp));
+  }
+  ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(generalCatalogVersion,stamp));
+  await env.DB.batch(ops);
+ }
+
+ // Saudi-local supplier batch: exact Hikvision models listed by a Saudi supplier
+ // that advertises pickup in Riyadh, Dammam, and Jeddah. Keep price/stock at zero
+ // until SF V confirms the relevant branch quantity and its own wholesale quote.
+ const saudiLocalVersion='2026-12-saudi-local-stock-models-v1';
+ const saudiLocalDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(saudiLocalVersion).first();
+ if(!saudiLocalDone){
+  const stamp=new Date().toISOString();
+  const localCatalog=[
+   ['SFV-SEC-LOCAL-CAM6B','كاميرا Hikvision خارجية Bullet بدقة 6MP','Hikvision','DS-2CD1063G2-LIU B28','https://alshuja.shop/media/products/1050/ds-2cd1063g2-liu-b28-271c13b0-lg.webp','كاميرا شبكة خارجية بدقة 6MP من نوع Bullet. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM6D','كاميرا Hikvision داخلية Dome بدقة 6MP','Hikvision','DS-2CD1163G2-LIU B28','https://alshuja.shop/media/products/1052/ds-2cd1163g2-liu-b28-9824c625-sm.webp','كاميرا شبكة داخلية Dome بدقة 6MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM8D','كاميرا Hikvision Dome بدقة 8MP','Hikvision','DS-2CD1183G2-LIU B28','https://alshuja.shop/media/products/1051/ds-2cd1183g2-liu-b28-024139ac-lg.webp','كاميرا شبكة Dome بدقة 8MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM8B','كاميرا Hikvision Bullet بدقة 8MP','Hikvision','DS-2CD1083G2-LIU B28','https://alshuja.shop/media/products/1049/ds-2cd1083g2-liu-b28-aaace65e-lg.webp','كاميرا شبكة Bullet بدقة 8MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-NVR8','مسجل Hikvision شبكي NVR بثماني قنوات','Hikvision','DS-7608NXI-K1 8P','https://alshuja.shop/media/products/1048/ds-7608nxi-k1-8p-8d3b2b2e-lg.webp','مسجل شبكي NVR بثماني قنوات. يجب تأكيد توافقه مع الكاميرات وسعة التخزين والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-NET-LOCAL-POE8','سويتش Hikvision جيجابت PoE بثمانية منافذ','Hikvision','DS-3E1510P-EI/M','https://alshuja.shop/media/products/1045/ds-3e1510p-ei-m-8d3ef2a6-lg.webp','سويتش شبكات جيجابت PoE بثمانية منافذ من Hikvision. يجب تأكيد ميزانية الطاقة والمنافذ والضمان قبل اعتماد البيع.','Al Shuja']
+  ];
+  const ops=[];
+  for(const [sku,name,brand,model,image,description,supplier] of localCatalog){
+   const category=sku.startsWith('SFV-NET-')?'networking':'security';
+   const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug=? AND active=1").bind(category).first();
+   if(cat)ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,?,1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,supplier,stamp,stamp));
+  }
+  ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(saudiLocalVersion,stamp));
+  await env.DB.batch(ops);
+ }
+
+// Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
 async function owner(request,env){const user=await sessionUser(request,env);return user?.role==='owner'?user:null}
@@ -177,7 +250,7 @@ export async function onRequest({request,env,params}){
    if(!Array.isArray(b.items)||!b.items.length||b.items.length>20)return fail('السلة فارغة أو غير صحيحة.');
    const merged=new Map();for(const x of b.items){const q=Number(x.quantity);if(typeof x.id!=='string'||!Number.isInteger(q)||q<1||q>10)return fail('تحقق من المنتجات والكميات.');merged.set(x.id,(merged.get(x.id)||0)+q);}
    const items=[];let total=0;
-   for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity,wholesale_price FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),wholesale_price:p.wholesale_price===null?null:Number(p.wholesale_price),quantity:q});total+=Number(p.price)*q;}
+   for(const [pid,q] of merged){const p=await env.DB.prepare('SELECT id,name,brand,model_number,price,stock_quantity,wholesale_price FROM store_products WHERE id=? AND active=1').bind(pid).first();if(!p)return fail('أحد المنتجات لم يعد متاحاً.');if(Number(p.price)<=0)return fail('هذا المنتج بانتظار اعتماد السعر النهائي؛ اطلب عرض سعر بدلاً من الشراء.');if(Number(p.stock_quantity)<q)return fail('عذراً، الكمية المطلوبة غير متوفرة حالياً: '+p.name);items.push({id:p.id,name:p.name,brand:p.brand,model_number:p.model_number,price:Number(p.price),wholesale_price:p.wholesale_price===null?null:Number(p.wholesale_price),quantity:q});total+=Number(p.price)*q;}
    const oid=id(),now=new Date().toISOString(),orderNo='SFV-'+now.slice(2,10).replace(/-/g,'')+'-'+oid.slice(0,6).toUpperCase();
    await env.DB.prepare("INSERT INTO store_orders(id,order_no,customer_name,customer_phone,customer_email,delivery_address,payment_method,payment_status,items_json,total,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,'الدفع عند الاستلام','غير محصل',?,?,'جديد',?,?,?)").bind(oid,orderNo,name,phone,email||null,address,JSON.stringify(items),total,notes,now,now).run();
    return json({ok:true,order_no:orderNo,total,status:'جديد'});
