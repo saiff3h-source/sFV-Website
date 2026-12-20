@@ -714,7 +714,7 @@ export async function onRequest({request,env}) {
     const key=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh'}).format(new Date(order.created_at));
     if(!byDay.has(key))byDay.set(key,{day_key:key,submitted_orders:0,paid_orders:0,paid_revenue:0,completed_orders:0,completed_value:0});
     const day=byDay.get(key);day.submitted_orders++;if(order.status==='مكتمل'){day.completed_orders++;day.completed_value+=Number(order.total)||0;completedValue+=Number(order.total)||0;}
-    if(order.payment_status==='مدفوع'||order.payment_status==='paid'){day.paid_orders++;day.paid_revenue+=Number(order.total)||0;collectedRevenue+=Number(order.total)||0;}
+    if(order.payment_status==='مدفوع'||order.payment_status==='paid'||order.payment_status==='محصل'){day.paid_orders++;day.paid_revenue+=Number(order.total)||0;collectedRevenue+=Number(order.total)||0;}
     if(order.status==='مكتمل'){
      let items=[];try{items=JSON.parse(order.items_json||'[]')}catch{}
      let orderCost=0,complete=true;
