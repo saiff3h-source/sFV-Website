@@ -997,9 +997,9 @@ async function loadControlCenter(){
  const status=$('ccStatus'),updated=$('ccUpdated'),tasksBox=$('ccAlerts');
  if(status)status.textContent='جارٍ جمع مؤشرات الإدارات…';
  try{
-  const results=await Promise.allSettled([api('dashboard'),api('finance'),api('orders'),api('business-analytics'),api('reports')]);
-  const [d,f,o,b]=results.map(x=>x.status==='fulfilled'?x.value:{});
-  const failures=results.map((x,i)=>x.status==='rejected'?['الفريق والمهام','المالية','الطلبات','المتجر والتحليلات','التقارير'][i]:null).filter(Boolean);
+  const results=await Promise.allSettled([api('dashboard'),api('finance'),api('orders'),api('business-analytics'),api('reports'),api('audit')]);
+  const [d,f,o,b,reports,audit]=results.map(x=>x.status==='fulfilled'?x.value:{});
+  const failures=results.map((x,i)=>x.status==='rejected'?['الفريق والمهام','المالية','الطلبات','المتجر والتحليلات','التقارير','سجل الرقابة'][i]:null).filter(Boolean);
   const tasks=d.tasks||[],staff=(d.staff||[]).filter(x=>x.active&&!x.terminated_at&&x.role!=='owner'),orders=o.orders||[];
   const openTasks=tasks.filter(x=>!['مكتملة','ملغاة'].includes(x.status));
   const lateTasks=openTasks.filter(x=>Date.now()-Date.parse(x.created_at||Date.now())>48*3600000);
@@ -1010,6 +1010,9 @@ async function loadControlCenter(){
   set('ccStaff',staff.length.toLocaleString('ar-SA'));set('ccTasks',tasks.length.toLocaleString('ar-SA'));set('ccOpenTasks',openTasks.length.toLocaleString('ar-SA'));set('ccLateTasks',lateTasks.length.toLocaleString('ar-SA'));
   set('ccOrders',orders.length.toLocaleString('ar-SA'));set('ccPendingOrders',pendingOrders.length.toLocaleString('ar-SA'));set('ccVisitors',Number(totals.visitors||0).toLocaleString('ar-SA'));
   set('ccCollected',moneySAR(totals.paid_revenue||0));set('ccProfit',moneySAR(totals.estimated_gross_profit||0));set('ccBalance',moneySAR(finance.current_balance||0));
+  set('ccVisualOrders',orders.length.toLocaleString('ar-SA'));set('ccVisualVisitors',Number(totals.visitors||0).toLocaleString('ar-SA'));set('ccVisualRevenue',moneySAR(totals.paid_revenue||0));set('ccVisualPending',pendingOrders.length.toLocaleString('ar-SA'));
+  set('ccVisualHealth',failures.length?'PARTIAL DATA':'SYSTEM ONLINE');set('ccVisualAudit',results[5].status==='fulfilled'?'سجل الرقابة متاح · '+(audit.records||[]).length+' عملية':'تعذر التحقق من سجل الرقابة');
+
   const alerts=[];
   if(failures.length)alerts.push('تعذر تحميل: '+failures.join('، ')+'.');
   if(lateTasks.length)alerts.push('هناك '+lateTasks.length+' مهمة تجاوزت 48 ساعة دون إكمال.');
