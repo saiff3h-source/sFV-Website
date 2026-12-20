@@ -209,6 +209,31 @@ async function ensureStore(env){
   await env.DB.batch(ops);
  }
 
+ // Saudi-local supplier batch: exact Hikvision models listed by a Saudi supplier
+ // that advertises pickup in Riyadh, Dammam, and Jeddah. Keep price/stock at zero
+ // until SF V confirms the relevant branch quantity and its own wholesale quote.
+ const saudiLocalVersion='2026-12-saudi-local-stock-models-v1';
+ const saudiLocalDone=await env.DB.prepare("SELECT version FROM store_catalog_migrations WHERE version=?").bind(saudiLocalVersion).first();
+ if(!saudiLocalDone){
+  const stamp=new Date().toISOString();
+  const localCatalog=[
+   ['SFV-SEC-LOCAL-CAM6B','كاميرا Hikvision خارجية Bullet بدقة 6MP','Hikvision','DS-2CD1063G2-LIU B28','https://alshuja.shop/media/products/1050/ds-2cd1063g2-liu-b28-271c13b0-lg.webp','كاميرا شبكة خارجية بدقة 6MP من نوع Bullet. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM6D','كاميرا Hikvision داخلية Dome بدقة 6MP','Hikvision','DS-2CD1163G2-LIU B28','https://alshuja.shop/media/products/1052/ds-2cd1163g2-liu-b28-9824c625-sm.webp','كاميرا شبكة داخلية Dome بدقة 6MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM8D','كاميرا Hikvision Dome بدقة 8MP','Hikvision','DS-2CD1183G2-LIU B28','https://alshuja.shop/media/products/1051/ds-2cd1183g2-liu-b28-024139ac-lg.webp','كاميرا شبكة Dome بدقة 8MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-CAM8B','كاميرا Hikvision Bullet بدقة 8MP','Hikvision','DS-2CD1083G2-LIU B28','https://alshuja.shop/media/products/1049/ds-2cd1083g2-liu-b28-aaace65e-lg.webp','كاميرا شبكة Bullet بدقة 8MP. يجب تأكيد العدسة والملحقات وتوفر المخزون المحلي والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-SEC-LOCAL-NVR8','مسجل Hikvision شبكي NVR بثماني قنوات','Hikvision','DS-7608NXI-K1 8P','https://alshuja.shop/media/products/1048/ds-7608nxi-k1-8p-8d3b2b2e-lg.webp','مسجل شبكي NVR بثماني قنوات. يجب تأكيد توافقه مع الكاميرات وسعة التخزين والضمان قبل اعتماد البيع.','Al Shuja'],
+   ['SFV-NET-LOCAL-POE8','سويتش Hikvision جيجابت PoE بثمانية منافذ','Hikvision','DS-3E1510P-EI/M','https://alshuja.shop/media/products/1045/ds-3e1510p-ei-m-8d3ef2a6-lg.webp','سويتش شبكات جيجابت PoE بثمانية منافذ من Hikvision. يجب تأكيد ميزانية الطاقة والمنافذ والضمان قبل اعتماد البيع.','Al Shuja']
+  ];
+  const ops=[];
+  for(const [sku,name,brand,model,image,description,supplier] of localCatalog){
+   const category=sku.startsWith('SFV-NET-')?'networking':'security';
+   const cat=await env.DB.prepare("SELECT id FROM store_categories WHERE slug=? AND active=1").bind(category).first();
+   if(cat)ops.push(env.DB.prepare("INSERT OR IGNORE INTO store_products(id,category_id,name,brand,model_number,sku,description,price,compare_at_price,image_url,attributes_json,stock_quantity,wholesale_price,supplier_name,minimum_wholesale_quantity,active,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,NULL,?,'{}',0,NULL,?,1,1,?,?)").bind('catalog-'+sku.toLowerCase(),cat.id,name,brand,model,sku,description,image,supplier,stamp,stamp));
+  }
+  ops.push(env.DB.prepare("INSERT INTO store_catalog_migrations(version,applied_at) VALUES(?,?)").bind(saudiLocalVersion,stamp));
+  await env.DB.batch(ops);
+ }
+
 // Never publish fabricated demo products or prices. Archive legacy demo rows if they already exist.
  await env.DB.prepare("UPDATE store_products SET active=0,updated_at=? WHERE sku LIKE 'DEMO-%'").bind(new Date().toISOString()).run();
 }
