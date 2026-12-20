@@ -21,6 +21,9 @@ async function ensureStore(env){
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_products_category_active ON store_products(category_id,active,name)").run();
  await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_store_stock_product_created ON store_stock_movements(product_id,created_at)").run();
  const defaults=[['computers','أجهزة الكمبيوتر','computers','أجهزة مكتبية ومحطات عمل ولابتوبات',1],['monitors','الشاشات','monitors','شاشات العمل والألعاب',2],['cpu','المعالجات','cpu','معالجات Intel وAMD',3],['gpu','كروت الشاشة','gpu','بطاقات الرسوميات',4],['ram','الرامات','ram','ذاكرة الكمبيوتر',5],['storage','التخزين','storage','أقراص SSD وHDD',6],['accessories','الملحقات','accessories','لوحات المفاتيح والفأرات والمحولات',7],['gaming','الألعاب والصوت','gaming','ملحقات الألعاب والصوت',8]];
+ const businessDefaults=[['networking','الشبكات والإنترنت','networking','راوترات وشبكات وموزعات اتصال',9],['printers','الطابعات ومستلزماتها','printers','طابعات وأحبار وملصقات',10],['security','المراقبة والأمن','security','كاميرات وأنظمة تسجيل ومراقبة',11],['power','الكهرباء والطاقة','power','UPS وحماية الطاقة والشواحن',12],['office','تجهيزات الشركات والمكاتب','office','شاشات تفاعلية واجتماعات وعرض',13],['pos','أجهزة المحلات والمخازن','pos','نقاط بيع وباركود وتجهيزات جرد',14],['education','تجهيزات المدارس والمؤسسات','education','معدات تعليمية وماسحات ضوئية',15]];
+ for(const [idv,name,slug,description,sort] of businessDefaults)await env.DB.prepare("INSERT OR IGNORE INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(idv,name,slug,description,sort,new Date().toISOString(),new Date().toISOString()).run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS store_price_reviews(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES store_products(id),observed_price REAL NOT NULL CHECK(observed_price>=0),source_name TEXT NOT NULL,source_url TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'بانتظار الموافقة',created_at TEXT NOT NULL,reviewed_at TEXT,reviewed_by TEXT)").run();
  await env.DB.prepare("UPDATE store_categories SET active=0,updated_at=? WHERE slug IN ('shoes','electronics','clothing')").bind(new Date().toISOString()).run();
  for(const [idv,name,slug,description,sort] of defaults)await env.DB.prepare("INSERT OR IGNORE INTO store_categories(id,name,slug,description,sort_order,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)").bind(idv,name,slug,description,sort,new Date().toISOString(),new Date().toISOString()).run();
 
@@ -221,16 +224,35 @@ export async function onRequest({request,env,params}){
    const rows=await env.DB.prepare('SELECT p.*,c.name category_name,c.slug category_slug FROM store_products p JOIN store_categories c ON c.id=p.category_id WHERE '+(admin?'1=1':'p.active=1 AND c.active=1')+(category?' AND (p.category_id=? OR c.slug=?)':'')+' ORDER BY c.sort_order,p.name LIMIT 500').bind(...(category?[category,category]:[])).all();
    return json({products:(rows.results||[]).map(p=>{const {stock_quantity,...visible}=p;return {...visible,...(admin?{stock_quantity:Number(stock_quantity),wholesale_price:p.wholesale_price===null?null:Number(p.wholesale_price),supplier_name:p.supplier_name,minimum_wholesale_quantity:Number(p.minimum_wholesale_quantity||1)}:{wholesale_price:undefined,supplier_name:undefined,minimum_wholesale_quantity:undefined}),availability:Number(stock_quantity)>0?'متوفر':'غير متوفر',in_stock:Number(stock_quantity)>0,attributes:(()=>{try{return JSON.parse(p.attributes_json)}catch{return {}}})()}})});
   }
+  if(method==='GET'&&route==='price-reviews'){
+   if(!await owner(request,env))return fail('مراجعات الأسعار لرئيس التنفيذ فقط.',403);
+   const rows=await env.DB.prepare('SELECT r.*,p.name product_name,p.model_number,p.price current_price FROM store_price_reviews r JOIN store_products p ON p.id=r.product_id ORDER BY CASE WHEN r.status=\'بانتظار الموافقة\' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 200').all();
+   return json({reviews:rows.results||[]});
+  }
   if(method==='GET'&&route==='inventory'){
    if(!await owner(request,env))return fail('المخزون متاح لرئيس التنفيذ فقط.',403);
    const rows=await env.DB.prepare('SELECT p.id,p.name,p.brand,p.model_number,p.sku,p.price,p.stock_quantity,p.active,c.name category_name FROM store_products p JOIN store_categories c ON c.id=p.category_id ORDER BY c.name,p.name').all();
    const summary=await env.DB.prepare('SELECT COUNT(*) products,COALESCE(SUM(stock_quantity),0) units,COALESCE(SUM(stock_quantity*price),0) retail_value FROM store_products WHERE active=1').first();
    return json({items:rows.results||[],summary});
   }
-  if(!['POST','PUT','DELETE'].includes(method))return fail('المسار غير موجود.',404);
+  if(!['POST','PUT','PATCH','DELETE'].includes(method))return fail('المسار غير موجود.',404);
   if(request.headers.get('Origin')&&request.headers.get('Origin')!==new URL(request.url).origin)return fail('مصدر الطلب غير مسموح.',403);
   const user=await owner(request,env);if(!user)return fail('هذه العملية لرئيس التنفيذ فقط.',403);
   const b=await readBody(request),now=new Date().toISOString();
+  if(route==='price-reviews'&&method==='POST'){
+   const productId=clean(b.product_id,120),observed=Number(b.observed_price),source=clean(b.source_name,120),url=clean(b.source_url,500);
+   const product=await env.DB.prepare('SELECT id,name FROM store_products WHERE id=? AND active=1').bind(productId).first();
+   if(!product||!money(observed)||observed<=0||!source||url&&!/^https:\/\//i.test(url))return fail('تحقق من المنتج والسعر واسم المصدر ورابط HTTPS.');
+   const rid=id();await env.DB.prepare("INSERT INTO store_price_reviews(id,product_id,observed_price,source_name,source_url,status,created_at) VALUES(?,?,?,?,?,'بانتظار الموافقة',?)").bind(rid,productId,observed,source,url,now).run();
+   await log(env,user.id,'إضافة سعر مرصود للمراجعة: '+product.name);return json({ok:true,id:rid});
+  }
+  if(route==='price-reviews'&&sub&&method==='PATCH'){
+   const status=clean(b.status,30);if(!['موافق','مرفوض'].includes(status))return fail('حالة المراجعة غير صحيحة.');
+   const review=await env.DB.prepare("SELECT * FROM store_price_reviews WHERE id=? AND status='بانتظار الموافقة'").bind(sub).first();if(!review)return fail('المراجعة غير موجودة أو تمت معالجتها.',404);
+   if(status==='موافق')await env.DB.prepare('UPDATE store_products SET price=?,updated_at=? WHERE id=?').bind(Number(review.observed_price),now,review.product_id).run();
+   await env.DB.prepare('UPDATE store_price_reviews SET status=?,reviewed_at=?,reviewed_by=? WHERE id=?').bind(status,now,user.id,sub).run();
+   await log(env,user.id,(status==='موافق'?'اعتماد':'رفض')+' تحديث سعر المنتج '+review.product_id);return json({ok:true});
+  }
   if(route==='categories'&&method==='POST'){
    const name=clean(b.name,70),slug=clean(b.slug,70).toLowerCase().replace(/[^a-z0-9-]/g,'-');
    if(!name||!slug)return fail('أدخل اسم القسم ورمزه الإنجليزي.');
